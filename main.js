@@ -4885,10 +4885,10 @@ var EDITABLE_EXT = ["png", "jpg", "jpeg", "webp"];
 var REJECT_EXT = { gif: "GIF \u4F1A\u4E22\u52A8\u753B\uFF0C\u6682\u4E0D\u652F\u6301\u7F16\u8F91", svg: "SVG \u662F\u77E2\u91CF\u56FE\uFF0C\u6D4F\u89C8\u5668\u4E0D\u80FD\u6309\u539F\u683C\u5F0F\u5B58\u56DE\u53BB", bmp: "\u8FD9\u79CD\u683C\u5F0F\u6D4F\u89C8\u5668\u4E0D\u80FD\u6309\u539F\u683C\u5F0F\u4FDD\u5B58", avif: "\u8FD9\u79CD\u683C\u5F0F\u6D4F\u89C8\u5668\u4E0D\u80FD\u6309\u539F\u683C\u5F0F\u4FDD\u5B58", heic: "\u8FD9\u79CD\u683C\u5F0F\u6D4F\u89C8\u5668\u4E0D\u80FD\u6309\u539F\u683C\u5F0F\u4FDD\u5B58", tif: "\u8FD9\u79CD\u683C\u5F0F\u6D4F\u89C8\u5668\u4E0D\u80FD\u6309\u539F\u683C\u5F0F\u4FDD\u5B58", tiff: "\u8FD9\u79CD\u683C\u5F0F\u6D4F\u89C8\u5668\u4E0D\u80FD\u6309\u539F\u683C\u5F0F\u4FDD\u5B58" };
 var clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 var fullCrop = (crop) => crop[0] <= 1e-3 && crop[1] <= 1e-3 && crop[2] >= 0.999 && crop[3] >= 0.999;
-var scaleFactor = (width) => Math.max(0.6, width / 1280);
-var lineWidth = (width, imageWidth) => +(width * scaleFactor(imageWidth)).toFixed(1);
-var eraseWidth = (width, imageWidth) => +(Math.max(12, width * 4) * scaleFactor(imageWidth)).toFixed(1);
-var textSize = (size, imageWidth) => +(size * scaleFactor(imageWidth)).toFixed(1);
+var markFactor = (scale) => clamp(1 / (scale > 0 ? scale : 1), 0.2, 20);
+var strokePx = (width, factor) => +(width * factor).toFixed(1);
+var erasePx = (width, factor) => +(Math.max(12, width * 4) * factor).toFixed(1);
+var textPx = (size, factor) => +(size * factor).toFixed(1);
 var fontString = (sizePx) => sizePx + "px " + FONT_FAMILY;
 function fitScale(availWidth, availHeight, width, height) {
   if (!width || !height) return 1;
@@ -5418,6 +5418,10 @@ var ImageEditModal = class extends import_obsidian5.Modal {
     });
     this.boxDraw();
   }
+  // Marks are made the size they look on this screen: 5 means about 5 pixels.
+  factor() {
+    return markFactor(this.st.scale);
+  }
   boxDraw() {
     const [l, t, r, b] = this.st.crop;
     Object.assign(this.box.style, {
@@ -5529,7 +5533,7 @@ var ImageEditModal = class extends import_obsidian5.Modal {
         if (value === this.st.size) option.classList.add("on");
         option.addEventListener("click", () => {
           this.st.size = value;
-          this.applyTextStyle("s", textSize(value, this.W));
+          this.applyTextStyle("s", textPx(value, this.factor()));
           this.pop.hidden = true;
           this.syncBar();
         });
@@ -5592,7 +5596,7 @@ var ImageEditModal = class extends import_obsidian5.Modal {
     area.style.height = area.scrollHeight + "px";
   }
   beginText(index, point) {
-    const size = textSize(this.st.size, this.W);
+    const size = textPx(this.st.size, this.factor());
     const item = index != null ? this.st.items[index] : { k: "text", c: this.st.color, s: size, x: point[0], y: point[1] - size * TEXT_LH / 2, t: "" };
     this.st.edit = { i: index, it: { ...item }, snap: snapshotOf(this.st) };
     this.st.sel = -1;
@@ -5692,11 +5696,11 @@ var ImageEditModal = class extends import_obsidian5.Modal {
     }
     this.st.sel = -1;
     if (this.st.tool === "pen" || this.st.tool === "erase") {
-      const item = this.st.tool === "pen" ? { k: "pen", c: this.st.color, w: lineWidth(this.st.width, this.W), p: [point] } : { k: "erase", w: eraseWidth(this.st.width, this.W), p: [point] };
+      const item = this.st.tool === "pen" ? { k: "pen", c: this.st.color, w: strokePx(this.st.width, this.factor()), p: [point] } : { k: "erase", w: erasePx(this.st.width, this.factor()), p: [point] };
       this.st.draw = { kind: "stroke", item, snap: snapshotOf(this.st) };
       if (item.k === "erase") this.eraseTextsBetween(point, point, item.w);
     } else if (SHAPES.includes(this.st.tool)) {
-      this.st.draw = { kind: "shape", item: { k: this.st.tool, c: this.st.color, w: lineWidth(this.st.width, this.W), p: [point, point] }, snap: snapshotOf(this.st) };
+      this.st.draw = { kind: "shape", item: { k: this.st.tool, c: this.st.color, w: strokePx(this.st.width, this.factor()), p: [point, point] }, snap: snapshotOf(this.st) };
     }
     this.render();
   }

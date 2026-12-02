@@ -1637,3 +1637,34 @@ test('image editing: saving repoints the picture already on screen at the new fi
   assert.notEqual(after.split('?')[1],'1600000000000','the old timestamp is gone');
   assert.ok(Number(after.split('?')[1])>1600000000000,'a fresh timestamp forces a reload');
 });
+
+test('image editing: a stroke looks the same on a tall phone screenshot as on a wide chart',async()=>{
+  const measured=async(width,height)=>{
+    await setup('![[附件/图.png]]');
+    await page.evaluate(([w,h])=>fixture.setImage('附件/图.png','image/png',w,h),[width,height]);
+    await page.locator('img').first().click();
+    await page.waitForSelector('.tet-resize-overlay');
+    await page.locator('.tet-resize-edit').click();
+    await page.waitForSelector('.tet-image-edit-modal');
+    await chooseTool('arrow');
+    await dragCanvas([0.2,0.5],[0.6,0.5]);
+    return page.evaluate(()=>{
+      const canvas=document.querySelector('.tet-image-edit-canvas');
+      const ctx=canvas.getContext('2d');
+      const x=Math.round(canvas.width*0.4), y=Math.round(canvas.height*0.5);
+      const data=ctx.getImageData(x,y-30,1,60).data;
+      let run=0;
+      for(let i=0;i<60;i++){const r=data[i*4],g=data[i*4+1],b=data[i*4+2];if(r>170&&g<150&&b<150)run++;}
+      const scale=canvas.getBoundingClientRect().width/canvas.width;
+      return {run,scale,screen:run*scale};
+    });
+  };
+  const wide=await measured(400,300);     // wide: enlarged to 2.5×
+  const tall=await measured(400,1400);    // tall: shrunk to fit the window height
+  assert.ok(tall.scale<wide.scale*0.5,'the tall picture is shrunk much more: '+tall.scale+' vs '+wide.scale);
+  // The stroke in picture pixels must differ by the same ratio as the shrink,
+  // so what the eye sees while drawing stays the same.
+  assert.ok(tall.run>wide.run*2,'the tall picture gets thicker strokes in picture pixels: '+tall.run+' vs '+wide.run);
+  assert.ok(Math.abs(wide.screen-tall.screen)/Math.max(wide.screen,tall.screen)<0.5,
+    'on-screen thickness is about the same: '+wide.screen.toFixed(1)+' vs '+tall.screen.toFixed(1)+' screen px');
+});

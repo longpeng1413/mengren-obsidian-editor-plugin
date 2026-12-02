@@ -19,7 +19,7 @@ import { Modal } from 'obsidian';
 import {
   TEXT_LH, WIDTHS, SIZES, COLORS, SHAPES, MIN_CROP, UNDO_MAX, clamp,
   fullCrop, fitScale, hitText, eraseTexts, mirrorItems, mirrorCrop, cropDrag,
-  lineWidth, eraseWidth, textSize, hasChanges, snapshotOf, restoreFrom,
+  markFactor, strokePx, erasePx, textPx, hasChanges, snapshotOf, restoreFrom,
   widthLabel, sizeLabel,
 } from './image-edit-core.mjs';
 import { paint, makeMetrics, exportBlob } from './image-edit-render.mjs';
@@ -262,6 +262,11 @@ class ImageEditModal extends Modal {
     this.boxDraw();
   }
 
+  // Marks are made the size they look on this screen: 5 means about 5 pixels.
+  factor() {
+    return markFactor(this.st.scale);
+  }
+
   boxDraw() {
     const [l, t, r, b] = this.st.crop;
     Object.assign(this.box.style, {
@@ -351,7 +356,7 @@ class ImageEditModal extends Modal {
         if (value === this.st.size) option.classList.add('on');
         option.addEventListener('click', () => {
           this.st.size = value;
-          this.applyTextStyle('s', textSize(value, this.W));
+          this.applyTextStyle('s', textPx(value, this.factor()));
           this.pop.hidden = true; this.syncBar();
         });
       }
@@ -410,7 +415,7 @@ class ImageEditModal extends Modal {
   }
 
   beginText(index, point) {
-    const size = textSize(this.st.size, this.W);
+    const size = textPx(this.st.size, this.factor());
     const item = index != null ? this.st.items[index]
       : { k: 'text', c: this.st.color, s: size, x: point[0], y: point[1] - size * TEXT_LH / 2, t: '' };
     this.st.edit = { i: index, it: { ...item }, snap: snapshotOf(this.st) };
@@ -493,12 +498,12 @@ class ImageEditModal extends Modal {
     this.st.sel = -1;
     if (this.st.tool === 'pen' || this.st.tool === 'erase') {
       const item = this.st.tool === 'pen'
-        ? { k: 'pen', c: this.st.color, w: lineWidth(this.st.width, this.W), p: [point] }
-        : { k: 'erase', w: eraseWidth(this.st.width, this.W), p: [point] };
+        ? { k: 'pen', c: this.st.color, w: strokePx(this.st.width, this.factor()), p: [point] }
+        : { k: 'erase', w: erasePx(this.st.width, this.factor()), p: [point] };
       this.st.draw = { kind: 'stroke', item, snap: snapshotOf(this.st) };
       if (item.k === 'erase') this.eraseTextsBetween(point, point, item.w);
     } else if (SHAPES.includes(this.st.tool)) {
-      this.st.draw = { kind: 'shape', item: { k: this.st.tool, c: this.st.color, w: lineWidth(this.st.width, this.W), p: [point, point] }, snap: snapshotOf(this.st) };
+      this.st.draw = { kind: 'shape', item: { k: this.st.tool, c: this.st.color, w: strokePx(this.st.width, this.factor()), p: [point, point] }, snap: snapshotOf(this.st) };
     }
     this.render();
   }

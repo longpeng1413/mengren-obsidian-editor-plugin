@@ -32,10 +32,15 @@ const REJECT_EXT = { gif: 'GIF 会丢动画，暂不支持编辑', svg: 'SVG 是
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const fullCrop = (crop) => crop[0] <= 0.001 && crop[1] <= 0.001 && crop[2] >= 0.999 && crop[3] >= 0.999;
 const cropOrNull = (crop) => fullCrop(crop) ? null : crop.map(x => Math.round(x * 10000) / 10000);
-const scaleFactor = (width) => Math.max(0.6, width / 1280);
-const lineWidth = (width, imageWidth) => +(width * scaleFactor(imageWidth)).toFixed(1);
-const eraseWidth = (width, imageWidth) => +(Math.max(12, width * 4) * scaleFactor(imageWidth)).toFixed(1);
-const textSize = (size, imageWidth) => +(size * scaleFactor(imageWidth)).toFixed(1);
+// How thick a stroke or how large text is in picture pixels. What the eye judges
+// is the size on the screen while drawing, so the factor comes from how much the
+// picture is shrunk to fit the window (see fitScale), not from its width. A wide
+// chart and a tall phone screenshot are shrunk by very different amounts; sizing
+// by width made every tool look tiny on the tall one.
+const markFactor = (scale) => clamp(1 / (scale > 0 ? scale : 1), 0.2, 20);
+const strokePx = (width, factor) => +(width * factor).toFixed(1);
+const erasePx = (width, factor) => +(Math.max(12, width * 4) * factor).toFixed(1);
+const textPx = (size, factor) => +(size * factor).toFixed(1);
 const fontString = (sizePx) => sizePx + 'px ' + FONT_FAMILY;
 
 // How much to shrink the image for the screen: never larger than 2.5×, never 0.
@@ -192,7 +197,7 @@ function sizeWarning(width, height, isMobile) {
 export {
   TEXT_LH, WIDTHS, SIZES, COLORS, SHAPES, TOOLS, FONT_FAMILY, MIN_CROP, UNDO_MAX,
   MAX_PIXELS_MOBILE, MAX_PIXELS_WARN, EDITABLE_EXT, DEFAULT_PREFS,
-  clamp, fullCrop, cropOrNull, scaleFactor, lineWidth, eraseWidth, textSize, fontString,
+  clamp, fullCrop, cropOrNull, markFactor, strokePx, erasePx, textPx, fontString,
   fitScale, textBox, arrowTips, hitText, eraseTexts, mirrorItems, mirrorCrop, cropDrag,
   cropRect, hasChanges, aspectChanged, snapshotOf, restoreFrom, widthLabel, sizeLabel,
   sanitizePrefs, mimeFor, normalizedMime, refusalFor, sizeWarning,

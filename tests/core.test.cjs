@@ -4,7 +4,7 @@ const {classify,blankSpacing,paintedGaps,formatNote,scanImages,imageDimensions,r
 const {stylePatch}=require('../src/text-style.mjs');
 const {
   TEXT_LH, WIDTHS, SIZES, COLORS, SHAPES, DEFAULT_PREFS, MIN_CROP,
-  clamp, fullCrop, cropOrNull, scaleFactor, lineWidth, eraseWidth, textSize,
+  clamp, fullCrop, cropOrNull, markFactor, strokePx, erasePx, textPx,
   fitScale, textBox, arrowTips, hitText, eraseTexts, mirrorItems, mirrorCrop, cropDrag,
   cropRect, hasChanges, aspectChanged, snapshotOf, restoreFrom, widthLabel, sizeLabel,
   sanitizePrefs, mimeFor, normalizedMime, refusalFor, sizeWarning,
@@ -555,17 +555,27 @@ test('image edit: only real marks count as a change',()=>{
   assert.deepEqual(state.crop,[0.1,0,1,1]);
 });
 
-test('image edit: stroke and font sizes follow the picture width',()=>{
-  assert.equal(scaleFactor(1280),1);
-  assert.equal(scaleFactor(640),0.6);
-  assert.equal(lineWidth(5,1280),5);
-  assert.equal(lineWidth(5,2560),10);
-  assert.equal(lineWidth(2,100),1.2);
-  assert.equal(eraseWidth(2,1280),12);        // eraser is at least 12 px wide
-  assert.equal(textSize(24,640),14.4);
-  assert.equal(fitScale(800,600,400,300),2);  // enlarges small pictures…
-  assert.equal(fitScale(100000,100000,400,300),2.5); // …but only up to 2.5×
-  assert.equal(fitScale(200,150,400,300),0.5);
+test('image edit: marks are sized by how big they look on screen',()=>{
+  // A "5" stroke looks like about 5 pixels whatever the picture is, which is the
+  // size the eye judges while drawing.
+  for(const scale of [0.35,0.5,1,1.49,2.5]) {
+    const screen=strokePx(5,markFactor(scale))*scale;
+    // Sizes are rounded to a tenth of a pixel, so allow that rounding.
+    assert.ok(Math.abs(screen-5)<0.12,'scale '+scale+' gives '+screen);
+  }
+  assert.equal(markFactor(1),1);
+  assert.equal(markFactor(0.5),2);
+  assert.equal(markFactor(0),1);          // no layout yet: keep the old unit
+  assert.equal(markFactor(10),0.2);       // never thinner than 1/5 of a unit
+  assert.equal(markFactor(0.01),20);      // never absurdly thick
+  // The two pictures from the report.
+  assert.ok(Math.abs(markFactor(0.35)-2.857)<0.01,'tall phone screenshot, shrunk to 0.35');
+  assert.ok(Math.abs(markFactor(0.9)-1.111)<0.01,'wide chart, shrunk to 0.9');
+  assert.equal(strokePx(5,2.857),14.3);
+  assert.equal(erasePx(2,2),24);          // the eraser is at least 12 units wide
+  assert.equal(erasePx(5,2),40);
+  assert.equal(textPx(24,0.4),9.6);
+  assert.equal(textPx(52,2.857),148.6);
   assert.equal(widthLabel(5),'中');assert.equal(sizeLabel(24),'中号');
   assert.equal(WIDTHS.length>0&&SIZES.length>0&&COLORS.length>0&&SHAPES.includes('fill'),true);
 });

@@ -9,6 +9,7 @@
 - 快捷键照猛人学习：右键撤销、Ctrl+右键恢复、Ctrl/Cmd+Z、Ctrl+Y 或 Ctrl+Shift+Z、Delete（没选中文字时清除全部）、Ctrl+C、Ctrl+S、Esc；这些键在窗口里被拦住，不会触发 Obsidian 自己的撤销和保存。
 - **保存 = 直接覆盖原图，不留备份**：点「完成」先确认一次，这张图还被别的笔记引用时在同一个确认框里提醒。编辑期间文件被别人改过、或这台设备不能按原格式（如部分 iPhone 的 WebP）保存时不写文件；什么都没改就直接关窗口，不写也不问。
 - 按原格式写回同一个文件（png；jpg / webp 质量 0.92），笔记里的链接不变。裁剪改变比例、而笔记里写的是「宽x高」两个数时，自动去掉高度只留宽度，避免图片被拉变形。
+- 线宽和字号按「画的时候在屏幕上多大」换算：宽图和竖屏手机截图上的手感和粗细一致（以前只看图宽，竖屏长图上所有工具都显得很小）。
 - 手机：按钮放大到 36px、工具栏可换行、画布禁掉滚动，手指直接画。
 - 会拒绝并说明原因：网络图片、GIF（会丢动画）、SVG、BMP / AVIF / HEIC / TIFF、Excalidraw 绘图。
 - 新增 `src/image-edit-core.mjs`（纯函数）、`image-edit-render.mjs`（Canvas 绘制与导出）、`image-edit-modal.mjs`（窗口）、`image-edit.mjs`（入口与保存）；样式用 `.tet-image-edit-*`，手机下放大；覆盖层新增 `.tet-resize-edit` 按钮。
