@@ -123,7 +123,7 @@ async function setup(text,mode='live') {
     readBinary:async f=>(await ensureImage(f.path)).buffer.slice(0),
     modifyBinary:async(f,data)=>{const record=await ensureImage(f.path);record.buffer=data;record.size=data.byteLength;record.mtime+=1;writes.push({path:f.path,bytes:data.byteLength});},
     createBinary:async(p,data)=>{const entry={path:p,basename:p.split('/').at(-1).replace(/\.[^.]+$/,''),extension:p.split('.').at(-1),data};created.set(p,entry);return entry;},
-    adapter:{exists:async()=>true,mkdir:async()=>{},write:async(p,t)=>backups.push({p,t}),stat:async p=>images.has(p)?{type:'file',mtime:images.get(p).mtime,size:images.get(p).size}:null}},metadataCache:{getFirstLinkpathDest:(p,base)=>/^https?:/.test(p)?null:{path:p.includes('/')?p:'附件/'+p,extension:p.split('.').at(-1)},getFileCache:f=>({frontmatter:f.path.includes('绘图')?{'excalidraw-plugin':'parsed'}:{}})},plugins:{getPlugin:()=>excalidraw?{}:null}};
+    adapter:{exists:async()=>true,mkdir:async()=>{},write:async(p,t)=>backups.push({p,t}),stat:async p=>images.has(p)?{type:'file',mtime:images.get(p).mtime,size:images.get(p).size}:null,getResourcePath:p=>'app://vault/'+encodeURI(p)}},metadataCache:{getFirstLinkpathDest:(p,base)=>/^https?:/.test(p)?null:{path:p.includes('/')?p:'附件/'+p,extension:p.split('.').at(-1)},getFileCache:f=>({frontmatter:f.path.includes('绘图')?{'excalidraw-plugin':'parsed'}:{}})},plugins:{getPlugin:()=>excalidraw?{}:null}};
   // A view's header actions and content wrapper, as in Obsidian's MarkdownView.
   const actionsEl=document.body.appendChild(document.createElement('div'));actionsEl.className='view-actions';
   const contentEl=document.body.appendChild(document.createElement('div'));contentEl.className='view-content';

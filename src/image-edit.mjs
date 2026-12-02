@@ -158,6 +158,7 @@ class ImageEditManager {
     const blob = await exportBlob(doc, image, state, mime);
     if (normalizedMime(blob.type) !== normalizedMime(mime)) throw new Error('这台设备不能按原格式保存这张图');
     await this.plugin.app.vault.modifyBinary(file, await blob.arrayBuffer());
+    this.refreshShownImages(file);
     new Notice('图片已保存');
     void this.fixNoteSize(source, state);
     return 'saved';
@@ -175,6 +176,30 @@ class ImageEditManager {
     } catch (error) {
       new Notice('图片已保存，但笔记里的宽高没能改掉：' + (error.message || String(error)), 8000);
     }
+  }
+
+  // Obsidian caches the picture in the browser under its resource URL, whose
+  // query is the picture's timestamp: "…/图.png?1793413262929". Writing the file
+  // updates the vault and the TFile stat, but an <img> that is already on screen
+  // keeps the old URL, so the note goes on showing the old picture until it is
+  // reopened. Point every matching <img> at the fresh URL — no note reload.
+  refreshShownImages(file) {
+    try {
+      const adapter = this.plugin.app.vault.adapter;
+      const resource = adapter.getResourcePath?.(file.path);
+      if (!resource) return;
+      const bare = String(resource).split('?')[0];
+      const fresh = bare + '?' + Date.now();
+      const docs = new Set(this.plugin.documents || []);
+      docs.add(this.plugin.app.workspace.containerEl.ownerDocument);
+      for (const doc of docs) {
+        if (!doc?.querySelectorAll) continue;
+        for (const image of doc.querySelectorAll('img')) {
+          const src = image.getAttribute('src') || '';
+          if (src.startsWith('app://') && src.split('?')[0] === bare) image.setAttribute('src', fresh);
+        }
+      }
+    } catch { /* a failed refresh must never undo or block a successful save */ }
   }
 
   // A copy is only made when the user asks for one; the original is untouched.

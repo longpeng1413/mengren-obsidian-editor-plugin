@@ -1618,3 +1618,22 @@ test('image editing on a phone: bigger buttons, no scrolling while drawing, fing
     assert.ok(drawn>20,'a finger stroke drew the arrow: '+drawn);
   } finally { await context.close(); }
 });
+
+test('image editing: saving repoints the picture already on screen at the new file',async()=>{
+  await openEditor();
+  // Stand in for Obsidian's rendered embed: the same resource URL, but with the
+  // timestamp from when it was first drawn, which is what the browser caches by.
+  const before=await page.evaluate(()=>{
+    const image=document.querySelector('img');
+    image.setAttribute('src','app://vault/'+encodeURI('附件/图.png')+'?1600000000000');
+    return image.getAttribute('src');
+  });
+  assert.ok(before.endsWith('?1600000000000'));
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await saveAndConfirm();
+  const after=await page.evaluate(()=>document.querySelector('img').getAttribute('src'));
+  assert.ok(after.startsWith('app://vault/'),after);
+  assert.notEqual(after.split('?')[1],'1600000000000','the old timestamp is gone');
+  assert.ok(Number(after.split('?')[1])>1600000000000,'a fresh timestamp forces a reload');
+});
