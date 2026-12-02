@@ -2,6 +2,13 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {classify,blankSpacing,paintedGaps,formatNote,scanImages,imageDimensions,resizedToken,sameDocumentPatch,splitPipes,dragSize,tableCellRange}=require('../src/markdown.mjs');
 const {stylePatch}=require('../src/text-style.mjs');
+const {
+  TEXT_LH, WIDTHS, SIZES, COLORS, SHAPES, DEFAULT_PREFS, MIN_CROP,
+  clamp, fullCrop, cropOrNull, scaleFactor, lineWidth, eraseWidth, textSize,
+  fitScale, textBox, arrowTips, hitText, eraseTexts, mirrorItems, mirrorCrop, cropDrag,
+  cropRect, hasChanges, aspectChanged, snapshotOf, restoreFrom, widthLabel, sizeLabel,
+  sanitizePrefs, mimeFor, normalizedMime, refusalFor, sizeWarning,
+}=require('../src/image-edit-core.mjs');
 
 test('one separator collapses; each additional saved plain blank stays visible',()=>{
   for(let count=1;count<=4;count++) {
@@ -439,4 +446,155 @@ test('drag blocks: indented lines under a paragraph are its children and move wi
   assert.deepEqual(blockAt(listKids,2),{kind:'list',from:2,to:2,indent:''});
   // A past-the-end drop still gets its blank line.
   assert.equal(moveBlock('A\n\nB',blockAt('A\n\nB',0),{line:9}).text,'B\n\nA');
+});
+
+// ---- image editing: pure data -------------------------------------------
+const fakeMeasure=(text,size)=>String(text).length*size*0.6;
+
+test('image edit: mirroring moves marks across and keeps text readable',()=>{
+  const items=[
+    {k:'arrow',c:'#f00',w:5,p:[[10,20],[110,20]]},
+    {k:'text',c:'#000',s:20,x:10,y:30,t:'abc'},
+    {k:'pen',c:'#000',w:3,p:[[5,5],[15,5],[25,5]]},
+  ];
+  const mirrored=mirrorItems(items,200,fakeMeasure);
+  // strokes land on the other side, y unchanged
+  assert.deepEqual(mirrored[0].p,[[190,20],[90,20]]);
+  assert.deepEqual(mirrored[2].p,[[195,5],[185,5],[175,5]]);
+  // text keeps its own width: 3 chars × 12px, so x = 200 − 10 − 36
+  const [l,,r]=textBox(items[1],fakeMeasure);
+  assert.equal(mirrored[1].x,200-10-(r-l));
+  assert.equal(mirrored[1].t,'abc');
+  // the original array is untouched
+  assert.deepEqual(items[0].p,[[10,20],[110,20]]);
+  assert.deepEqual(mirrorCrop([0.1,0.2,0.6,0.8]),[0.4,0.2,0.9,0.8]);
+});
+
+test('image edit: crop frame draws, moves and clamps to the picture',()=>{
+  assert.deepEqual(cropDrag('new',[0,0,1,1],[0.1,0.1],[0.5,0.4]),[0.1,0.1,0.5,0.4]);
+  assert.deepEqual(cropDrag('new',[0,0,1,1],[0.5,0.5],[0.2,0.3]),[0.2,0.3,0.5,0.5]);
+  assert.deepEqual(cropDrag('move',[0.1,0.1,0.6,0.6],[0.1,0.1],[0.2,0.15]),[0.2,0.15,0.7,0.65]);
+  // moving stops at the border instead of leaving the image
+  const round4=a=>a.map(v=>+v.toFixed(4));
+  assert.deepEqual(round4(cropDrag('move',[0.5,0.5,0.8,0.8],[0,0],[-0.9,0.9])),[0,0.7,0.3,1]);
+  assert.deepEqual(round4(cropDrag('move',[0.2,0.2,0.5,0.5],[0,0],[0.1,0.2])),[0.3,0.4,0.6,0.7]);
+  // east handle grows, but never past the right edge or below MIN_CROP
+  assert.deepEqual(cropDrag('e',[0.1,0.1,0.5,0.5],[0.5,0.5],[0.9,0.5]),[0.1,0.1,0.9,0.5]);
+  assert.deepEqual(cropDrag('se',[0.1,0.1,0.5,0.5],[0.5,0.5],[2,2]),[0.1,0.1,1,1]);
+  assert.deepEqual(cropDrag('nw',[0.2,0.2,0.8,0.8],[0,0],[1,1]),[0.8-MIN_CROP+0.0,0.8-MIN_CROP,0.8,0.8].map(v=>+v.toFixed(6)));
+});
+
+test('image edit: the crop turns into whole pixels and detects reshaped pictures',()=>{
+  assert.deepEqual(cropRect([0,0,1,1],400,300),{x:0,y:0,width:400,height:300});
+  assert.deepEqual(cropRect([0.5,0.5,1,1],400,300),{x:200,y:150,width:200,height:150});
+  // rounding never yields an empty picture
+  assert.deepEqual(cropRect([0.999,0.999,1,1],400,300),{x:399,y:299,width:1,height:1});
+  assert.equal(fullCrop([0,0,1,1]),true);
+  assert.equal(fullCrop([0,0,0.999,1]),true);
+  assert.deepEqual(cropOrNull([0,0,1,1]),null);
+  assert.deepEqual(cropOrNull([0.25,0,1,1]),[0.25,0,1,1]);
+  assert.equal(aspectChanged(400,300,[0,0,1,1]),false);
+  assert.equal(aspectChanged(400,300,[0,0,1,0.5]),true);
+  assert.equal(aspectChanged(400,300,[0.5,0,1,0.5]),false);   // half the picture, same 4:3
+  assert.equal(aspectChanged(400,300,[0.5,0,1,0.375]),true);   // narrower than the original
+});
+
+test('image edit: arrow heads follow the stroke width and never point forward',()=>{
+  const tips=arrowTips({k:'arrow',w:5,p:[[0,0],[100,0]]});
+  assert.equal(tips.length,2);
+  const length=Math.max(5*4,12);
+  for(const tip of tips){
+    assert.ok(tip[0]<100);
+    assert.ok(Math.abs(Math.hypot(tip[0]-100,tip[1])-length)<0.001);
+  }
+  assert.ok(Math.abs(tips[0][1]+tips[1][1])<0.001);       // symmetric above/below
+  // a stroke shorter than 4px gets no head at all
+  assert.equal(arrowTips({k:'arrow',w:5,p:[[0,0],[2,1]]}),null);
+  // the wider the pen, the longer the head
+  const wide=arrowTips({k:'arrow',w:12,p:[[0,0],[100,0]]});
+  assert.ok(Math.hypot(wide[0][0]-100,wide[0][1])>length);
+});
+
+test('image edit: text boxes carry every line and drive click-to-edit',()=>{
+  const item={k:'text',c:'#000',s:20,x:10,y:40,t:'aa\nbbbb'};
+  const box=textBox(item,fakeMeasure);
+  assert.equal(box[0],10);assert.equal(box[1],40);
+  assert.equal(box[2],10+Math.max(20*0.5,4*20*0.6));
+  assert.equal(box[3],40+2*20*TEXT_LH);
+  const items=[{k:'pen',w:3,p:[[0,0]]},item];
+  assert.equal(hitText(items,[12,42],1,fakeMeasure),1);
+  assert.equal(hitText(items,[300,300],1,fakeMeasure),-1);
+  // the slack is 4 screen pixels, so a zoomed-out picture gives more image pixels
+  assert.equal(hitText(items,[200,42],1,fakeMeasure),-1);
+  assert.equal(hitText(items,[200,42],0.01,fakeMeasure),1);
+});
+
+test('image edit: the eraser takes whole text blocks but never the photo',()=>{
+  const text={k:'text',c:'#000',s:20,x:100,y:100,t:'hello'};
+  const stroke={k:'pen',w:3,p:[[0,0],[10,10]]};
+  const missed=eraseTexts([text,stroke],[0,0],[10,10],20,fakeMeasure);
+  assert.equal(missed.removed,false);
+  assert.equal(missed.items.length,2);
+  const [l,t,r,b]=textBox(text,fakeMeasure);
+  const hit=eraseTexts([text,stroke],[l+2,t+2],[l+3,t+3],20,fakeMeasure);
+  assert.equal(hit.removed,true);
+  assert.deepEqual(hit.items,[stroke]);   // strokes stay; they are erased on the layer
+});
+
+test('image edit: only real marks count as a change',()=>{
+  const empty={items:[],flip:false,crop:[0,0,1,1]};
+  assert.equal(hasChanges(empty),false);
+  assert.equal(hasChanges({...empty,items:[{k:'pen',w:3,p:[[1,1]]}]}),true);
+  assert.equal(hasChanges({...empty,flip:true}),true);
+  assert.equal(hasChanges({...empty,crop:[0,0,0.5,1]}),true);
+  const snap=snapshotOf({items:[{k:'pen'}],flip:true,crop:[0.1,0,1,1]});
+  const state={items:[],flip:false,crop:[0,0,1,1],sel:3};
+  restoreFrom(state,snap);
+  assert.deepEqual(state.items,[{k:'pen'}]);
+  assert.equal(state.flip,true);assert.equal(state.sel,-1);
+  assert.deepEqual(state.crop,[0.1,0,1,1]);
+});
+
+test('image edit: stroke and font sizes follow the picture width',()=>{
+  assert.equal(scaleFactor(1280),1);
+  assert.equal(scaleFactor(640),0.6);
+  assert.equal(lineWidth(5,1280),5);
+  assert.equal(lineWidth(5,2560),10);
+  assert.equal(lineWidth(2,100),1.2);
+  assert.equal(eraseWidth(2,1280),12);        // eraser is at least 12 px wide
+  assert.equal(textSize(24,640),14.4);
+  assert.equal(fitScale(800,600,400,300),2);  // enlarges small pictures…
+  assert.equal(fitScale(100000,100000,400,300),2.5); // …but only up to 2.5×
+  assert.equal(fitScale(200,150,400,300),0.5);
+  assert.equal(widthLabel(5),'中');assert.equal(sizeLabel(24),'中号');
+  assert.equal(WIDTHS.length>0&&SIZES.length>0&&COLORS.length>0&&SHAPES.includes('fill'),true);
+});
+
+test('image edit: remembered tools are validated, never trusted',()=>{
+  assert.deepEqual(sanitizePrefs(null,DEFAULT_PREFS),DEFAULT_PREFS);
+  assert.deepEqual(sanitizePrefs({tool:'crop',color:'#ABCDEF',width:8,size:36},DEFAULT_PREFS),{tool:'',color:'#abcdef',width:8,size:36});
+  assert.deepEqual(sanitizePrefs({tool:'translate',color:'red',width:7,size:99},DEFAULT_PREFS),DEFAULT_PREFS);
+  assert.deepEqual(sanitizePrefs({tool:'arrow'},DEFAULT_PREFS).tool,'arrow');
+  assert.deepEqual(sanitizePrefs('nonsense',DEFAULT_PREFS),DEFAULT_PREFS);
+});
+
+test('image edit: what may be edited, and what the limit warnings say',()=>{
+  assert.equal(refusalFor({target:'附件/图.png',extension:'png',resolved:{path:'附件/图.png'}}),null);
+  assert.ok(refusalFor({target:'https://x/a.png',extension:'png',resolved:{}}).includes('网络图片'));
+  assert.ok(refusalFor({target:'data:image/png;base64,xx',extension:'png',resolved:{}}).includes('网络图片'));
+  assert.ok(refusalFor({target:'a.gif',extension:'gif',resolved:{}}).includes('GIF'));
+  assert.ok(refusalFor({target:'a.svg',extension:'svg',resolved:{}}).includes('SVG'));
+  assert.ok(refusalFor({target:'a.bmp',extension:'bmp',resolved:{}}).includes('不能按原格式'));
+  assert.ok(refusalFor({target:'a.png',extension:'png',resolved:null}).includes('找不到'));
+  assert.ok(refusalFor({target:'a.heic',extension:'heic',resolved:{}}).length>0);
+  assert.equal(sizeWarning(400,300,true),null);
+  assert.ok(sizeWarning(9000,9000,true).includes('太大'));
+  assert.equal(sizeWarning(400,300,false),null);
+  assert.ok(sizeWarning(9000,9000,false).includes('百万像素'));
+  assert.equal(mimeFor('a/b/c.PNG'),'image/png');
+  assert.equal(mimeFor('a/c.jpg'),'image/jpeg');
+  assert.equal(mimeFor('a/c.jpeg'),'image/jpeg');
+  assert.equal(mimeFor('a/c.webp'),'image/webp');
+  assert.equal(normalizedMime('image/jpg'),'image/jpeg');
+  assert.equal(normalizedMime('IMAGE/PNG'),'image/png');
 });

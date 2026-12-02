@@ -4,6 +4,8 @@ import { captureSelection, commitStyle, HEX } from './text-style.mjs';
 import { textStyleExtension } from './text-style-view.mjs';
 import { layoutExtension, applyLayout, decorateTabKnowledge, refreshTabKnowledge, decorateExtraBlankLines, refreshExtraBlankLines } from './layout.mjs';
 import { ImageResizeManager, cleanTarget } from './image-resize.mjs';
+import { ImageEditManager } from './image-edit.mjs';
+import { DEFAULT_PREFS as IMAGE_EDIT_PREFS, sanitizePrefs } from './image-edit-core.mjs';
 import { blockDragExtension } from './block-drag.mjs';
 import { SpeechReader, speechExtension, pruneProgress, RATES, ENGINES, HIGHLIGHTS } from './speech.mjs';
 
@@ -16,6 +18,7 @@ const DEFAULTS = {
   preserveExtraBlankLines:true,
   blockDrag:true, touchSelectWhileTyping:false,
   backupEnabled:true, imageResize:true, readingResize:true, freeResize:false, maxImageWidth:4096,
+  imageEdit:true, imageEditPrefs:{...IMAGE_EDIT_PREFS},
   speechRemember:true, speechRate:1, speechVoice:'', speechEngine:'auto', speechHighlight:'yellow', speechProgress:{},
   colors:[
     {name:'风险红',text:'#d64545',background:'#ffd9dc'},
@@ -43,6 +46,7 @@ function loadValidated(saved) {
     const colors = saved.colors.slice(0,12).filter(c=>c && HEX.test(c.text) && HEX.test(c.background)).map((c,i)=>({name:String(c.name || `颜色 ${i+1}`).slice(0,40),text:c.text,background:c.background}));
     if (colors.length) result.colors = colors;
   }
+  result.imageEditPrefs = sanitizePrefs(saved.imageEditPrefs, IMAGE_EDIT_PREFS);
   if (RATES.includes(saved.speechRate)) result.speechRate = saved.speechRate;
   if (typeof saved.speechVoice === 'string') result.speechVoice = saved.speechVoice.slice(0,200);
   if (Object.prototype.hasOwnProperty.call(ENGINES,saved.speechEngine)) result.speechEngine = saved.speechEngine;
@@ -174,6 +178,9 @@ class TraderSettings extends PluginSettingTab {
     toggle('允许阅读模式调整','阅读模式调整也会写回 Markdown；没有编辑窗格时先保存原文备份。','readingResize');
     toggle('默认自由宽高','开启后直接拖动保存宽×高；关闭时按 Alt 临时自由调整。','freeResize');
     number('拖拽最大宽度（px）','maxImageWidth',100,8192,10);
+    new Setting(el).setName('图片编辑').setHeading();
+    toggle('启用图片编辑','点图片后缩放框右上角会出现「✏ 编辑」，也可以把光标放进图片语法运行命令，或在文件列表右键图片文件。窗口里能裁剪、镜像、画笔、箭头、直线、圆形、方框、实心框、文字、橡皮，能撤销 / 恢复 / 清除、复制、另存。保存会直接覆盖原图、不留备份、不能找回，每次保存前都会确认一次。','imageEdit');
+    el.createEl('p',{text:'画上去的箭头、文字和裁剪会烧进图片，下次再编辑时不能再拖动修改；撤销只在这一次窗口里有效。GIF、SVG、网络图片和 Excalidraw 绘图不能编辑。',cls:'tet-muted'});
     new Setting(el).setName('Excalidraw 检测').setDesc(p.excalidrawAvailable() ? '已检测到启用的 Excalidraw；使用原生嵌入尺寸语法。' : '未检测到启用的 Excalidraw。普通图片和其他功能照常可用；绘图需启用 Excalidraw 后测试。');
     this.speechSettings(el);
     new Setting(el).setName('常用颜色').setHeading();
@@ -235,6 +242,7 @@ export default class TraderEditorTools extends Plugin {
     this.settings=loadValidated(await this.loadData());
     this.cmViews=new Set(); this.documents=new Set();
     this.images=new ImageResizeManager(this);
+    this.imageEdit=new ImageEditManager(this);
     this.speech=new SpeechReader(this);
     this.bindDocument(this.app.workspace.containerEl.ownerDocument);
     this.app.workspace.iterateAllLeaves(leaf=>this.bindDocument(leaf.view.containerEl.ownerDocument));
@@ -279,6 +287,20 @@ export default class TraderEditorTools extends Plugin {
         new SizeModal(this,{file:info.file,editor,info,text,token,resolvedPath:resolved?.path,notePath:info.file.path}).open();
       } catch(e) { notifyError(e); }
     }});
+    this.addCommand({id:'edit-image',name:'编辑光标处图片（裁剪 / 标注 / 复制）',editorCallback:(editor,info)=>{
+      try {
+        const text=editor.getValue(),pos=editor.posToOffset(editor.getCursor());
+        const tokens=this.imageTokens(text,info.file?.path || '').filter(t=>pos>=t.start && pos<=t.end);
+        if(tokens.length!==1) throw new Error('请把光标放到图片的 Markdown 语法内部（可切换源码模式定位）');
+        const token=tokens[0],resolved=this.app.metadataCache.getFirstLinkpathDest(cleanTarget(token.target),info.file?.path || '');
+        void this.imageEdit.openFromSource({file:info.file,editor,info,text,token,resolvedPath:resolved?.path,notePath:info.file?.path || ''});
+      } catch(e) { notifyError(e); }
+    }});
+    this.registerEvent(this.app.workspace.on('file-menu',(menu,file)=>{
+      const extension=String(file?.extension || '').toLowerCase();
+      if(!file || file.children || !['png','jpeg','jpg','webp'].includes(extension)) return;
+      menu.addItem(item=>item.setTitle('猛人编辑：编辑图片').setIcon('pencil').onClick(()=>void this.imageEdit.openFile(file)));
+    }));
     const style=(kind,editor,info,value)=>{
       try {
         const snapshot=captureSelection(editor,info.file);
@@ -345,6 +367,7 @@ export default class TraderEditorTools extends Plugin {
   }
   onunload() {
     this.images?.destroy();
+    this.imageEdit?.destroy();
     this.speech?.destroy();
     for(const doc of this.documents || []) {refreshTabKnowledge(doc,null);refreshExtraBlankLines(doc,null);doc.body.classList.remove('tet-enabled');doc.getElementById('tet-layout-vars')?.remove();}
     this.cmViews?.clear();

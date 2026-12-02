@@ -208,6 +208,22 @@ class ImageResizeManager {
       handle.setAttribute('aria-label',`拖动 ${corner} 缩放图片`); handle.title = '拖动保持比例；按 Alt 自由调整宽高';
       handle.addEventListener('pointerdown',event=>this.startDrag(event,corner)); box.appendChild(handle);
     }
+    if (this.plugin.settings.imageEdit) {
+      // The way into image editing: a small button inside the frame. Its own
+      // pointerdown must not reach the document handler that closes the frame.
+      const edit = doc.createElement('button');
+      edit.className = 'tet-resize-edit';
+      edit.type = 'button';
+      edit.textContent = '✏ 编辑';
+      edit.title = '编辑图片：裁剪、镜像、画笔、箭头、文字、复制、另存';
+      edit.addEventListener('pointerdown', event => { event.preventDefault(); event.stopPropagation(); });
+      edit.addEventListener('click', event => {
+        event.preventDefault(); event.stopPropagation();
+        this.close();
+        void this.plugin.imageEdit.openFromSource(source);
+      });
+      box.appendChild(edit);
+    }
     doc.body.appendChild(box);
     this.position();
   }

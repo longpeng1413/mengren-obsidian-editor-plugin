@@ -4,7 +4,7 @@ import {EditorView,Decoration,WidgetType} from '@codemirror/view';
 import {history,undo,redo,isolateHistory} from '@codemirror/commands';
 import {codeFolding,foldEffect,foldedRanges} from '@codemirror/language';
 import {marked} from 'marked';
-import {editorInfoField,MarkdownView,notices} from './obsidian-mock';
+import {editorInfoField,MarkdownView,notices,Menu,Platform} from './obsidian-mock';
 import Trader from '../../src/main.mjs';
 import {scanImages,isExcalidraw,formatNote} from '../../src/markdown.mjs';
 
@@ -90,13 +90,40 @@ function widgets(state) {
   return Decoration.set(marks,true);
 }
 
+// A real PNG/JPEG the editor can decode: light background with a dark block
+// in the top-left quarter, so a mirror or a drawn stroke is visible in pixels.
+async function imageBytes(type,width,height) {
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#d8eaff';ctx.fillRect(0,0,width,height);
+  ctx.fillStyle='#000000';ctx.fillRect(0,0,Math.round(width/2),Math.round(height/2));
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,type));
+  return blob.arrayBuffer();
+}
+
 async function setup(text,mode='live') {
   if(window.fixture) {window.fixture.plugin.onunload();window.fixture.cm?.destroy();}
   document.body.replaceChildren();
   const file={path:'笔记/验收.md',basename:'验收',extension:'md'};
   const store=new Map([[file.path,text]]),backups=[];
+  // Binary images behind ![[…]] links, plus what was written to them.
+  const images=new Map(),created=new Map(),writes=[];
+  const ensureImage=async path=>{
+    if(!images.has(path)){
+      const type=/\.jpe?g$/i.test(path)?'image/jpeg':'image/png';
+      const [w,h]=type==='image/jpeg'?[320,240]:[400,300];
+      const buffer=await imageBytes(type,w,h);
+      images.set(path,{buffer,type,width:w,height:h,mtime:1000,size:buffer.byteLength});
+    }
+    return images.get(path);
+  };
+  const imageFile=path=>({path,basename:path.split('/').at(-1).replace(/\.[^.]+$/,''),extension:path.split('.').at(-1),parent:{path:path.split('/').slice(0,-1).join('/')},stat:{mtime:images.get(path)?.mtime??0,size:images.get(path)?.size??0}});
   const callbacks=new Map();let excalidraw=true;
-  const app={workspace:{containerEl:document.body,on:(name,fn)=>{callbacks.set(name,fn);return {};},iterateAllLeaves:fn=>fn({view:info}),onLayoutReady:fn=>fn(),getLeavesOfType:type=>type==='markdown'?[{view:info}]:[],getActiveViewOfType:()=>info},vault:{configDir:'.obsidian',on:()=>({}),cachedRead:async f=>store.get(f.path),getAbstractFileByPath:p=>p===file.path?file:{path:p,basename:p.split('/').at(-1),extension:p.split('.').at(-1)},read:async f=>store.get(f.path),process:async(f,fn)=>{store.set(f.path,fn(store.get(f.path)));return store.get(f.path);},adapter:{exists:async()=>true,mkdir:async()=>{},write:async(p,t)=>backups.push({p,t})}},metadataCache:{getFirstLinkpathDest:(p,base)=>/^https?:/.test(p)?null:{path:p.includes('/')?p:'附件/'+p,extension:p.split('.').at(-1)},getFileCache:f=>({frontmatter:f.path.includes('绘图')?{'excalidraw-plugin':'parsed'}:{}})},plugins:{getPlugin:()=>excalidraw?{}:null}};
+  const app={workspace:{containerEl:document.body,on:(name,fn)=>{callbacks.set(name,fn);return {};},iterateAllLeaves:fn=>fn({view:info}),onLayoutReady:fn=>fn(),getLeavesOfType:type=>type==='markdown'?[{view:info}]:[],getActiveViewOfType:()=>info},vault:{configDir:'.obsidian',on:()=>({}),cachedRead:async f=>store.get(f.path),getAbstractFileByPath:p=>p===file.path?file:(images.has(p)?imageFile(p):created.get(p)||null),read:async f=>store.get(f.path),process:async(f,fn)=>{store.set(f.path,fn(store.get(f.path)));return store.get(f.path);},
+    readBinary:async f=>(await ensureImage(f.path)).buffer.slice(0),
+    modifyBinary:async(f,data)=>{const record=await ensureImage(f.path);record.buffer=data;record.size=data.byteLength;record.mtime+=1;writes.push({path:f.path,bytes:data.byteLength});},
+    createBinary:async(p,data)=>{const entry={path:p,basename:p.split('/').at(-1).replace(/\.[^.]+$/,''),extension:p.split('.').at(-1),data};created.set(p,entry);return entry;},
+    adapter:{exists:async()=>true,mkdir:async()=>{},write:async(p,t)=>backups.push({p,t}),stat:async p=>images.has(p)?{type:'file',mtime:images.get(p).mtime,size:images.get(p).size}:null}},metadataCache:{getFirstLinkpathDest:(p,base)=>/^https?:/.test(p)?null:{path:p.includes('/')?p:'附件/'+p,extension:p.split('.').at(-1)},getFileCache:f=>({frontmatter:f.path.includes('绘图')?{'excalidraw-plugin':'parsed'}:{}})},plugins:{getPlugin:()=>excalidraw?{}:null}};
   // A view's header actions and content wrapper, as in Obsidian's MarkdownView.
   const actionsEl=document.body.appendChild(document.createElement('div'));actionsEl.className='view-actions';
   const contentEl=document.body.appendChild(document.createElement('div'));contentEl.className='view-content';
@@ -129,7 +156,14 @@ async function setup(text,mode='live') {
     for(const fn of plugin.post) fn(root,ctx);
     info.previewMode={containerEl:root,getScroll:()=>0,applyScroll:()=>{},renderer:{sections:renderSections}};
   }
-  window.fixture={plugin,app,file,info,root,cm,store,backups,notices,callbacks,text:()=>mode==='live'?cm.state.doc.toString():store.get(file.path),command:id=>plugin.commands.get(id).editorCallback(info.editor,info),undo:()=>undo(cm),redo:()=>redo(cm),excalidraw:value=>excalidraw=value,
+  window.fixture={plugin,app,file,info,root,cm,store,backups,notices,callbacks,images,writes,created,
+    setImage:async(path,type='image/png',width=400,height=300)=>{const buffer=await imageBytes(type,width,height);images.set(path,{buffer,type,width,height,mtime:1000,size:buffer.byteLength});},
+    touch:path=>{const record=images.get(path);if(record)record.mtime+=5000;},
+    setMobile:value=>{Platform.isMobile=!!value;Platform.isDesktop=!value;},
+    // Fires the plugin's file-menu handler, as Obsidian does on right click.
+    fileMenu:path=>{const menu=new Menu();const handler=callbacks.get('file-menu');if(handler)handler(menu,{path,basename:path.split('/').at(-1).replace(/\.[^.]+$/,''),extension:path.split('.').at(-1)});return menu.items.map(item=>item.title);},
+    imageInfo:path=>{const record=images.get(path);return record?{type:record.type,width:record.width,height:record.height,bytes:record.buffer.byteLength}:null;},
+    text:()=>mode==='live'?cm.state.doc.toString():store.get(file.path),command:id=>plugin.commands.get(id).editorCallback(info.editor,info),undo:()=>undo(cm),redo:()=>redo(cm),excalidraw:value=>excalidraw=value,
     // Fold a heading's section the way Obsidian does: from the heading line end.
     fold:(a,b)=>cm.dispatch({effects:foldEffect.of({from:cm.state.doc.line(a).to,to:cm.state.doc.line(b).to})}),
     folds:()=>{const out=[];foldedRanges(cm.state).between(0,cm.state.doc.length,(f,t)=>{out.push([cm.state.doc.lineAt(f).number,cm.state.doc.lineAt(t).number]);});return out;}};

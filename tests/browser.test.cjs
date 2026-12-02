@@ -17,7 +17,7 @@ before(async()=>{
   await page.route('https://fixture.invalid/**',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#d8eaff"/><text x="20" y="50" font-size="20">Trader Chart</text></svg>'}));
   page.bundle=bundle.outputFiles[0].text;
   await page.setContent('<html><head></head><body></body></html>');
-  await page.addStyleTag({content:page.css=fs.readFileSync(path.join(root,'styles.css'),'utf8')+'body{font:16px sans-serif;padding:40px;background:#fff;color:#202020}.cm-editor{border:1px solid #ddd;width:800px}.cm-content{padding:20px}.markdown-preview-view{width:800px}.modal{position:fixed;inset:60px 180px;background:white;z-index:2000;padding:24px;overflow:auto;border:1px solid #ccc}.setting-item{display:flex;justify-content:space-between;gap:15px;margin:10px 0}'});
+  await page.addStyleTag({content:page.css=fs.readFileSync(path.join(root,'styles.css'),'utf8')+'body{font:16px sans-serif;padding:40px;background:#fff;color:#202020}.cm-editor{border:1px solid #ddd;width:800px}.cm-content{padding:20px}.markdown-preview-view{width:800px}.modal{position:fixed;inset:20px;background:white;z-index:2000;padding:24px;overflow:auto;border:1px solid #ccc}.setting-item{display:flex;justify-content:space-between;gap:15px;margin:10px 0}'});
   await page.addScriptTag({content:bundle.outputFiles[0].text});
 });
 after(async()=>{await browser?.close();});
@@ -1257,4 +1257,364 @@ test('wolai: clicking the handle opens the block\'s menu (an image\'s own menu f
     assert.equal(await page.locator('.tet-drag-ghost').count(),0);
   }
   assert.equal(await page.evaluate(()=>fixture.text()),dragDoc);
+});
+
+// ---- image editing (browser) ---------------------------------------------
+const IMAGE='附件/图.png';
+async function openEditor(data='![[附件/图.png]]'){
+  await setup(data);
+  await page.evaluate(p=>fixture.setImage(p,'image/png',400,300),IMAGE);
+  await page.locator('img').first().click();
+  await page.waitForSelector('.tet-resize-overlay');
+  await page.locator('.tet-resize-edit').click();
+  await page.waitForSelector('.tet-image-edit-modal');
+  await page.waitForFunction(()=>{const c=document.querySelector('.tet-image-edit-canvas');return c&&c.getBoundingClientRect().width>0;});
+}
+async function canvasBox(){return page.locator('.tet-image-edit-canvas').boundingBox();}
+async function dragCanvas(from,to,steps=6){
+  const box=await canvasBox();
+  const at=([fx,fy])=>[box.x+box.width*fx,box.y+box.height*fy];
+  await page.mouse.move(...at(from));await page.mouse.down();
+  await page.mouse.move(...at(to),{steps});await page.mouse.up();
+}
+async function chooseTool(tool){await page.locator('.tet-image-edit-bar [data-tool="'+tool+'"]').click();}
+async function saveAndConfirm(){
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForSelector('.tet-confirm-modal .tet-confirm-ok',{timeout:4000});
+  await page.locator('.tet-confirm-modal .tet-confirm-ok').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:4000});
+}
+async function writtenImage(){
+  return page.evaluate(async()=>{
+    const record=fixture.images.get(fixture.writes[fixture.writes.length-1].path);
+    const bitmap=await createImageBitmap(new Blob([record.buffer],{type:'image/png'}));
+    const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);
+    return {width:bitmap.width,height:bitmap.height,pixels:[...ctx.getImageData(0,0,bitmap.width,bitmap.height).data]};
+  });
+}
+
+test('image editing window opens from the resize frame with the picture loaded',async()=>{
+  await openEditor();
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1);
+  assert.equal(await page.locator('.tet-resize-overlay').count(),0);
+  assert.deepEqual(await page.evaluate(()=>{const c=document.querySelector('.tet-image-edit-canvas');return [c.width,c.height];}),[400,300]);
+  assert.equal(await page.locator('.tet-image-edit-bar button').count(),18);   // tools, menus, undo, copy, save — no translate
+  await page.screenshot({path:path.join(work,'image-edit-open.png')});
+});
+
+test('image editing: arrow and pen are drawn into the file that is overwritten',async()=>{
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await chooseTool('pen');
+  await dragCanvas([0.2,0.5],[0.6,0.5],10);
+  await saveAndConfirm();
+  assert.equal(await page.evaluate(()=>fixture.writes.length),1);
+  assert.equal(await page.evaluate(()=>fixture.created.size),0);   // no backup copy anywhere
+  const image=await writtenImage();
+  assert.deepEqual([image.width,image.height],[400,300]);
+  const at=(x,y)=>{const i=(y*image.width+x)*4;return image.pixels.slice(i,i+4);};
+  const red=at(160,60);            // the arrow shaft
+  assert.ok(red[0]>200&&red[1]<120, 'arrow pixel '+red);
+  const pen=at(160,150);           // the pen stroke
+  assert.ok(pen[0]>200&&pen[1]<120, 'pen pixel '+pen);
+  const clean=at(20,280);
+  assert.ok(clean[0]>200&&clean[1]>200, 'untouched pixel '+clean);
+});
+
+test('image editing: cropping saves only the kept part',async()=>{
+  await openEditor();
+  await chooseTool('crop');
+  await dragCanvas([0.1,0.2],[0.6,0.7]);
+  await saveAndConfirm();
+  const image=await writtenImage();
+  assert.deepEqual([image.width,image.height],[200,150]);
+});
+
+test('image editing: mirroring swaps left and right in the saved pixels',async()=>{
+  await openEditor();
+  await page.locator('.tet-image-edit-bar [data-act="mirror"]').click();
+  await saveAndConfirm();
+  const image=await writtenImage();
+  assert.deepEqual([image.width,image.height],[400,300]);
+  const at=(x,y)=>{const i=(y*image.width+x)*4;return image.pixels.slice(i,i+4);};
+  assert.ok(at(300,75)[0]<60, 'dark block moved to the right: '+at(300,75));
+  assert.ok(at(100,75)[0]>200, 'left side is now light: '+at(100,75));
+});
+
+async function changedPixels(x0,y0,x1,y1){
+  const image=await writtenImage();
+  let count=0;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const i=(y*image.width+x)*4;
+    if(Math.abs(image.pixels[i]-216)+Math.abs(image.pixels[i+1]-234)+Math.abs(image.pixels[i+2]-255)>80)count++;
+  }
+  return count;
+}
+
+test('image editing: typed text is burnt into the picture and Enter finishes it',async()=>{
+  await openEditor();
+  await chooseTool('text');
+  await dragCanvas([0.15,0.15],[0.15,0.15],1);
+  await page.waitForSelector('.tet-image-edit-text:not([hidden])');
+  await page.keyboard.type('AB');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('.tet-image-edit-text').isHidden(),true);
+  await saveAndConfirm();
+  assert.ok(await changedPixels(56,32,130,62)>10,'text pixels were drawn');
+});
+
+test('image editing: Ctrl+Z undoes, Ctrl+Y restores, right-click undoes',async()=>{
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.keyboard.press('Control+z');
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:3000});
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'undo left nothing to save');
+  assert.equal(await page.locator('.tet-confirm-modal').count(),0,'nothing to confirm');
+
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  await saveAndConfirm();
+  assert.equal(await page.evaluate(()=>fixture.writes.length),1);
+
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  const box=await canvasBox();
+  await page.mouse.click(box.x+box.width*0.5,box.y+box.height*0.5,{button:'right'});
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:3000});
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'right-click undid the mark');
+});
+
+test('image editing: Escape while typing cancels only that text',async()=>{
+  await openEditor();
+  await chooseTool('text');
+  await dragCanvas([0.15,0.15],[0.15,0.15],1);
+  await page.waitForSelector('.tet-image-edit-text:not([hidden])');
+  await page.keyboard.type('AB');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.tet-image-edit-text').isHidden(),true);
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1,'window stays open');
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:3000});
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+});
+
+test('image editing: the confirmation can be declined, and then nothing is written',async()=>{
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForSelector('.tet-confirm-modal .tet-confirm-cancel');
+  const text=await page.locator('.tet-confirm-modal').innerText();
+  assert.ok(text.includes('直接覆盖原图'),'says the original cannot be recovered: '+text);
+  assert.ok(text.includes('不能找回'));
+  await page.locator('.tet-confirm-modal .tet-confirm-cancel').click();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1,'window stays open');
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+});
+
+test('image editing: a file changed during editing is never overwritten',async()=>{
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.evaluate(p=>fixture.touch(p),IMAGE);
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForSelector('.tet-confirm-modal .tet-confirm-ok');
+  await page.locator('.tet-confirm-modal .tet-confirm-ok').click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1);
+  assert.ok((await page.locator('.tet-image-edit-info').innerText()).includes('被改过'));
+});
+
+test('image editing: a device that cannot save the original format writes nothing',async()=>{
+  await setup('![[附件/照片.jpg]]');
+  await page.evaluate(()=>fixture.setImage('附件/照片.jpg','image/jpeg',320,240));
+  await page.locator('img').first().click();
+  await page.waitForSelector('.tet-resize-overlay');
+  await page.locator('.tet-resize-edit').click();
+  await page.waitForSelector('.tet-image-edit-modal');
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  // Pretend the device silently encodes PNG although the file is a JPG.
+  await page.evaluate(()=>{
+    const original=HTMLCanvasElement.prototype.toBlob;
+    window.__restoreToBlob=()=>{HTMLCanvasElement.prototype.toBlob=original;};
+    HTMLCanvasElement.prototype.toBlob=function(callback){return original.call(this,callback,'image/png');};
+  });
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForSelector('.tet-confirm-modal .tet-confirm-ok');
+  await page.locator('.tet-confirm-modal .tet-confirm-ok').click();
+  await page.waitForTimeout(200);
+  await page.evaluate(()=>window.__restoreToBlob&&window.__restoreToBlob());
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+  assert.ok((await page.locator('.tet-image-edit-info').innerText()).includes('不能按原格式保存'));
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1);
+});
+
+test('image editing: copy puts a PNG on the clipboard and reports it',async()=>{
+  await openEditor();
+  // Headless Chromium serves this page from an opaque origin, so the real
+  // ClipboardItem / clipboard are stubbed here; the plugin still builds a real
+  // PNG blob and calls clipboard.write with it.
+  await page.evaluate(()=>{
+    window.__copied=null;
+    window.__realClipboardItem=window.ClipboardItem;
+    window.ClipboardItem=class { constructor(items){this.items=items;} };
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async items=>{window.__copied=Object.keys(items[0].items);}}});
+  });
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.locator('.tet-image-edit-bar [data-act="copy"]').click();
+  await page.waitForFunction(()=>document.querySelector('.tet-image-edit-info').textContent.includes('已复制'),null,{timeout:5000});
+  assert.deepEqual(await page.evaluate(()=>window.__copied),['image/png']);
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'copy writes nothing');
+  // A device without clipboard images (many phones) says so instead of failing silently.
+  await page.evaluate(()=>{
+    delete window.ClipboardItem;
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async()=>{throw new Error('not supported');}}});
+  });
+  await page.locator('.tet-image-edit-bar [data-act="copy"]').click();
+  await page.waitForFunction(()=>document.querySelector('.tet-image-edit-info').textContent.includes('不支持复制图片'),null,{timeout:5000});
+  await page.evaluate(()=>{window.ClipboardItem=window.__realClipboardItem;});
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForSelector('.tet-confirm-modal .tet-confirm-cancel');
+  await page.locator('.tet-confirm-modal .tet-confirm-cancel').click();
+});
+
+test('image editing: saving a copy leaves the original untouched',async()=>{
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.locator('.tet-image-edit-bar [data-act="save"]').click();
+  await page.waitForFunction(()=>document.querySelector('.tet-image-edit-info').textContent.includes('已另存为'));
+  const info=await page.locator('.tet-image-edit-info').innerText();
+  assert.match(info,/附件\/图 编辑 \d{8}-\d{6}\.png/);
+  assert.equal(await page.evaluate(()=>fixture.created.size),1);
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0,'the original file is not written');
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1,'the window stays open');
+});
+
+test('image editing: the command and the file menu open the same window',async()=>{
+  await setup('![[附件/图.png]]');
+  await page.evaluate(()=>fixture.setImage('附件/图.png','image/png',400,300));
+  await page.evaluate(()=>{fixture.cm.dispatch({selection:{anchor:5}});fixture.command('edit-image');});
+  await page.waitForSelector('.tet-image-edit-modal');
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1);
+  await page.locator('.tet-image-edit-cancel').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'));
+
+  assert.deepEqual(await page.evaluate(()=>fixture.fileMenu('附件/图.png')),['猛人编辑：编辑图片']);
+  assert.deepEqual(await page.evaluate(()=>fixture.fileMenu('附件/动图.gif')),[]);
+  assert.deepEqual(await page.evaluate(()=>fixture.fileMenu('笔记/验收.md')),[]);
+  await page.evaluate(()=>fixture.plugin.imageEdit.openFile({path:'附件/图.png',basename:'图',extension:'png',parent:{path:'附件'}}));
+  await page.waitForSelector('.tet-image-edit-modal');
+});
+
+test('image editing: images that cannot be saved back are refused with a reason',async()=>{
+  await setup('![[附件/动图.gif]]');
+  await page.locator('img').first().click();
+  await page.waitForSelector('.tet-resize-overlay');
+  await page.locator('.tet-resize-edit').click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),0);
+  const notice=await page.evaluate(()=>fixture.notices.at(-1));
+  assert.ok(String(notice).includes('GIF'),'notice explains why: '+notice);
+
+  await setup('![[https://example.invalid/a.png]]');
+  await page.locator('img').first().click();
+  await page.waitForSelector('.tet-resize-overlay');
+  await page.locator('.tet-resize-edit').click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),0);
+  assert.ok(String(await page.evaluate(()=>fixture.notices.at(-1))).includes('网络图片'));
+});
+
+test('image editing: nothing changed means no confirmation and no write',async()=>{
+  await openEditor();
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:3000});
+  assert.equal(await page.locator('.tet-confirm-modal').count(),0);
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+
+  // Drawing and then restoring the original also counts as unchanged.
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.locator('.tet-image-edit-reset').click();
+  await page.locator('.tet-image-edit-ok').click();
+  await page.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:3000});
+  assert.equal(await page.evaluate(()=>fixture.writes.length),0);
+});
+
+test('image editing: the editor keys never reach Obsidian or the page',async()=>{
+  await openEditor();
+  await page.evaluate(()=>{
+    window.__leaked=[];
+    // Modifier presses themselves are not shortcuts; only the real keys matter.
+    document.addEventListener('keydown',event=>{if(['Control','Shift','Alt','Meta'].includes(event.key))return;window.__leaked.push(event.key);});
+  });
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Control+c');
+  await page.waitForTimeout(120);
+  assert.deepEqual(await page.evaluate(()=>window.__leaked),[],'no key escaped the window');
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),1);
+});
+
+test('image editing on a phone: bigger buttons, no scrolling while drawing, finger strokes save',async()=>{
+  const {p,context,touch}=await touchPage();
+  try {
+    await p.evaluate(t=>window.setup(t),'![[附件/图.png]]');
+    await p.evaluate(()=>fixture.setImage('附件/图.png','image/png',400,300));
+    await p.evaluate(()=>fixture.setMobile(true));
+    await p.waitForFunction(()=>[...document.images].every(i=>i.complete));
+    const box=await p.locator('img').first().boundingBox();
+    await touch('touchStart',box.x+box.width/2,box.y+box.height/2);await p.waitForTimeout(80);await touch('touchEnd');
+    await p.waitForSelector('.tet-resize-overlay');
+    await touch('touchStart',box.x+box.width-20,box.y+10);await p.waitForTimeout(60);await touch('touchEnd');
+    await p.waitForSelector('.tet-image-edit-modal');
+    assert.equal(await p.locator('.tet-image-edit-modal.is-mobile').count(),1);
+    const size=await p.locator('.tet-image-edit-bar [data-tool="arrow"]').evaluate(el=>el.getBoundingClientRect().width);
+    assert.ok(size>=36,'tool buttons are finger sized: '+size);
+    assert.equal(await p.locator('.tet-image-edit-stage').evaluate(el=>getComputedStyle(el).touchAction),'none');
+
+    const canvas=await p.locator('.tet-image-edit-canvas').boundingBox();
+    const x0=canvas.x+canvas.width*0.2,y0=canvas.y+canvas.height*0.5;
+    await p.locator('.tet-image-edit-bar [data-tool="arrow"]').tap();
+    await touch('touchStart',x0,y0);
+    for(let i=1;i<=5;i++){await touch('touchMove',x0+(canvas.width*0.4)*i/5,y0);await p.waitForTimeout(16);}
+    await touch('touchEnd');
+    // Chromium swallows a tap that lands within its double-tap window right
+    // after a touch gesture; a person naturally pauses before pressing 完成.
+    await p.waitForTimeout(700);
+    await p.locator('.tet-image-edit-ok').tap();
+    await p.waitForSelector('.tet-confirm-modal .tet-confirm-ok');
+    await p.locator('.tet-confirm-modal .tet-confirm-ok').tap();
+    await p.waitForFunction(()=>!document.querySelector('.tet-image-edit-modal'),null,{timeout:4000});
+    const drawn=await p.evaluate(async()=>{
+      const record=fixture.images.get(fixture.writes[0].path);
+      const bitmap=await createImageBitmap(new Blob([record.buffer],{type:'image/png'}));
+      const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);
+      const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      let count=0;
+      for(let y=140;y<160;y++)for(let x=100;x<200;x++){const i=(y*canvas.width+x)*4;if(data[i]>200&&data[i+1]<120)count++;}
+      return count;
+    });
+    assert.ok(drawn>20,'a finger stroke drew the arrow: '+drawn);
+  } finally { await context.close(); }
 });

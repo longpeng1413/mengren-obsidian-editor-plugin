@@ -2,7 +2,7 @@
 
 **English** · [中文说明](#中文说明)
 
-Mengren Editor keeps Markdown notes compact and evenly spaced, resizes images by dragging their corners, adds text color, highlight and underline, and reads notes aloud, while leaving Obsidian's native Markdown editing untouched. It was formerly published as 猛人obsidian编辑插件 and was renamed in 0.1.8 to follow the Community directory rules; the internal ID `trader-editor-tools` is unchanged, so existing settings, hotkeys and backups carry over. The interface is primarily Chinese. MIT licensed, maintained by [longpeng1413](https://github.com/longpeng1413).
+Mengren Editor keeps Markdown notes compact and evenly spaced, resizes images by dragging their corners, crops and annotates images, adds text color, highlight and underline, and reads notes aloud, while leaving Obsidian's native Markdown editing untouched. It was formerly published as 猛人obsidian编辑插件 and was renamed in 0.1.8 to follow the Community directory rules; the internal ID `trader-editor-tools` is unchanged, so existing settings, hotkeys and backups carry over. The interface is primarily Chinese. MIT licensed, maintained by [longpeng1413](https://github.com/longpeng1413).
 
 [Releases](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/releases/latest) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](TESTING.md) · [Issues](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/issues)
 
@@ -35,6 +35,12 @@ The plugin registers no keyboard handlers. Enter, Shift+Enter, Tab and Backspace
 ### Image resizing
 
 Click an image and drag any corner to resize it proportionally; hold Alt for independent width and height, and press Esc to cancel. The size is written once, on release, in Obsidian's native embed or alt syntax. Images inside Markdown tables, with escaped pipes and checked column counts, and Excalidraw drawings are supported. A command also lets you type an exact width and height.
+
+### Editing an image (crop, marks, text)
+
+Click an image and press **✏ 编辑** at the top right of the resize frame, put the caret inside an image link and run **编辑光标处图片**, or right-click an image file in the file explorer. One window offers crop, mirror, pen, arrow, line, ellipse, box, filled box, text and eraser, with stroke width, text size and colour, plus undo, redo, clear, copy and save a copy. Text is typed where you click (Enter finishes, Shift+Enter starts a new line, Esc cancels just that text), and afterwards can be clicked to edit, dragged to move, or recoloured and resized while selected. The eraser removes whole text blocks and part of a stroke. Right-click undoes and Ctrl+right-click redoes; Ctrl/Cmd+Z, Ctrl+Y or Ctrl+Shift+Z, Delete (clears everything when no text is selected), Ctrl+C, Ctrl+S and Esc also work. Those keys are held by the window and never reach Obsidian's own undo or save. **恢复原图** returns to how the picture looked when the window opened; it does not bring back a picture that was already overwritten.
+
+**Saving overwrites the original file and keeps no backup.** One confirmation comes first, and it says so when other notes embed the same picture. The file is then written back in its own format, so the links in your notes do not change. Marks are burnt into the pixels: a later edit cannot move or restyle them, and undo only lives inside that one window. Nothing is written when nothing changed (no question, the window just closes), when the file was changed while the window was open, or when the device cannot encode the original format (WebP on some iPhones, for example). If a note pins both width and height and the crop changes the shape, the height is dropped so the picture is not squashed. Copying the picture and saving a copy in the same folder ("原名 编辑 YYYYMMDD-HHmmss.png") happen only when you ask. PNG, JPG and WebP files in the vault can be edited; network images, GIF (which would lose its animation), SVG, BMP/AVIF/HEIC/TIFF and Excalidraw drawings are refused with a reason. On phones the buttons are finger-sized, the toolbar may wrap, and you draw with your finger.
 
 ### Text color, highlight and underline
 
@@ -108,9 +114,11 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 > **Mengren Editor（猛人编辑器）**，原名「猛人obsidian编辑插件」。0.1.8 起为符合 Obsidian 社区目录规则（名称不能含 “Obsidian”），显示名改为 Mengren Editor；内部 ID `trader-editor-tools` 不变，已有设置、快捷键和备份不受影响。
 
-版本 **0.1.26**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
+版本 **0.1.27**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
 
 [下载发布版](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/releases/latest) · [更新记录](CHANGELOG.md) · [开发指南](CONTRIBUTING.md) · [架构](docs/ARCHITECTURE.md) · [测试记录](TESTING.md) · [问题反馈](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/issues)
+
+0.1.27 新增 **图片编辑**：点图片后缩放框上的「✏ 编辑」（或命令、文件列表右键）打开窗口，能裁剪、镜像、画笔、箭头、直线、圆形、方框、实心框、文字、橡皮，能复制图片、另存副本；保存直接覆盖原图、不留备份（按用户要求），保存前确认一次。
 
 0.1.26 所有块的拖动把手统一在同一竖列（标题把手的位置），不再随缩进和块的种类变化。
 
@@ -264,7 +272,25 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 若存在歧义或源文件在拖动期间变化，插件会拒绝写回并提示。可切到源码模式，把光标放进对应图片语法，运行 **设置光标处图片尺寸**。阅读模式写回没有打开的编辑窗格时，默认先备份，再以原文一致性检查写入。
 
-## 3. 文字颜色、高亮、下划线
+## 3. 编辑图片（裁剪、标注、文字）
+
+三个入口打开的是同一个窗口：
+
+- 单击图片，缩放框右上角出现 **✏ 编辑**；
+- 把光标放进图片的 Markdown 语法，运行命令 **编辑光标处图片**；
+- 在文件列表里右键图片文件 → **猛人编辑：编辑图片**。
+
+工具栏从左到右：裁剪、镜像 ｜ 画笔、箭头、直线、圆形、方框、实心框、文字、橡皮 ｜ 粗细、字号、颜色 ｜ 撤销、恢复、清除 ｜ 复制、另存。写字时单击落点输入，Enter 写完、Shift+Enter 换行、Esc 只取消这一段；写完的文字可以单击再改、拖动挪位置，选中后改颜色或字号会直接作用在它身上。橡皮碰到文字整段擦掉，画笔线条可以擦掉一部分。
+
+快捷键和猛人学习的截图编辑一样：右键撤销、Ctrl+右键恢复、Ctrl/Cmd+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 恢复、Delete 删除选中的文字（没选中时清除全部，两者都能撤销）、Ctrl+C 复制、Ctrl+S 另存副本。这些键在窗口里被拦住，不会触发 Obsidian 自己的撤销和保存。「恢复原图」回到这次打开时的样子（清掉这次的标注、镜像和裁剪），不是找回以前覆盖掉的图。
+
+**保存 = 直接覆盖原图，不留备份。** 点「完成」时先确认一次；这张图还被别的笔记引用时，确认框会写明它们都会一起变。确认后按原格式写回同一个文件，笔记里的链接不变，尺寸也不变。因为标注只在窗口里存在，箭头和文字会烧进像素：下次再编辑时不能再拖动或修改，撤销也只在这一次窗口中有效。JPG 每保存一次会再压缩一次（质量 0.92，肉眼基本看不出）。
+
+以下情况不写文件：什么都没改（不弹确认，直接关窗口）；编辑期间文件被别人改过；这台设备不能按原格式编码（例如某些 iPhone 存不了 WebP）。裁剪改变了比例、而笔记里这张图写的是「宽x高」两个数时，会把高度去掉只留宽度，免得图片被拉变形；这一步失败只提示，不影响图片已保存。
+
+复制图片、另存副本只有你主动点才产生内容：副本放在原图同一文件夹，名为「原名 编辑 YYYYMMDD-HHmmss.png」，不动原图，也不关窗口。能编辑的是库里的 PNG、JPG、WebP；网络图片（没有文件可覆盖）、GIF（会丢动画）、SVG、BMP/AVIF/HEIC/TIFF 和 Excalidraw 绘图会拒绝并说明原因。手机下按钮放大、工具栏可以换行，用手指直接画；第一版按屏幕大小显示，不做双指缩放。
+
+## 4. 文字颜色、高亮、下划线
 
 编辑模式下选中一个段落内的文字：
 
@@ -286,7 +312,7 @@ Markdown 原生格式负责语义，插件只添加视觉层。以粗体同时�
 
 阅读和 PDF 原生解析 Markdown 语义；Live Preview 的 HTML 组件额外读取外层语义以恢复显示，不把粗体/斜体写进视觉 CSS。停用插件后阅读和导出仍保留标准 HTML 与 Markdown，Live Preview 的组件语义补偿随之停止。详见 [文字样式设计](docs/TEXT-STYLES.md)。
 
-## 4. 手机与同步
+## 5. 手机与同步
 
 `isDesktopOnly` 为 false，运行代码不使用 Node.js 文件系统。Android 可以手动将安装文件夹放入同一笔记库的 `.obsidian/plugins/`，或者同步这几个文件；仍需在手机上启用插件。同步工具通常默认不包含隐藏 `.obsidian`，请检查配置。要同步配色和参数，还需同步该插件 `data.json`。
 
@@ -294,7 +320,7 @@ Markdown 原生格式负责语义，插件只添加视觉层。以粗体同时�
 
 本版没有专门的悬浮手机工具条。触控拖动使用 Pointer Events，但 Android 真机、软键盘/长按冲突尚未验收；不要把 Windows 鼠标测试当作安卓已测试。手机建议优先用文字命令和图片尺寸命令。
 
-## 5. 听书（朗读笔记）
+## 6. 听书（朗读笔记）
 
 点笔记右上角的 **耳机按钮**，或在命令面板运行 **听书：朗读 / 暂停当前笔记**：
 
@@ -315,7 +341,7 @@ Markdown 原生格式负责语义，插件只添加视觉层。以粗体同时�
 
 百度朗读的音频只临时放在内存里，最多 6 句，停止朗读就清空，不写硬盘。每篇笔记读到的位置最多记 200 篇、保存 180 天，可在设置里一键清除。
 
-## 6. 拖动移动块
+## 7. 拖动移动块
 
 编辑模式里，鼠标移到标题、正文、列表项、图片、代码块、引用、提示框、表格或 Tab 知识行的左边，会出现一个六个点的把手。按住把手拖到别处，会有一条线提示放在哪里，松手就移动过去：
 

@@ -7,7 +7,11 @@
 | `src/main.mjs` | 插件生命周期、命令/菜单、模态预览、设置校验、备份 |
 | `src/markdown.mjs` | 纯函数：保守行分类、格式化插空行、图片扫描/尺寸 token、表格边界与安全写回 |
 | `src/layout.mjs` | CM6 行装饰、跨窗口 CSS 变量、输入行可见性、Tab 知识行 postprocessor |
-| `src/image-resize.mjs` | 源码定位、Pointer Events、覆盖层、尺寸提交、并发保护 |
+| `src/image-resize.mjs` | 源码定位、Pointer Events、覆盖层、尺寸提交、并发保护；覆盖层上的「✏ 编辑」入口 |
+| `src/image-edit.mjs` | 图片编辑入口、能否编辑的判断、读图、确认后覆盖写回、固定宽高修正、另存副本 |
+| `src/image-edit-modal.mjs` | 编辑窗口（工具栏 / 弹出菜单 / 指针 / 写字 / 快捷键 / 撤销恢复）、确认框 |
+| `src/image-edit-core.mjs` | 纯函数：标注数据、镜像、裁剪框、箭头、文字框与命中、橡皮、是否改过、格式与像素上限 |
+| `src/image-edit-render.mjs` | Canvas 画标注与文字、整图渲染、按裁剪范围导出并编码 |
 | `src/blocks.mjs` | 纯函数：拖动移动块的块范围（标题整节 / 列表项含子项 / 正文段 / 图片行）、落点、移动后的文本与空行 |
 | `src/block-drag.mjs` | CM6 ViewPlugin：悬停把手、Pointer 拖动、落点线、自动滚动、单事务写入与折叠保持 |
 | `src/text-style.mjs` | Markdown 行内语义树、视觉属性读取/合并/规范化、快照与单事务提交 |
@@ -57,6 +61,22 @@
 - Reading 无打开的编辑器时先备份；不在脏编辑器背后静默写文件。
 
 优先写原生 `![[path|width]]` / Markdown alt dimensions；表格转义 pipe。别名需要原生 Markdown 表达时，转换时保留相对解析路径和说明。Excalidraw 是可选依赖；兼容 registry probe 有 guard，不使未安装绘图插件时整个插件崩溃。
+
+## Image editing
+
+照搬猛人学习的截图编辑（`shotedit.js`），去掉翻译。数据格式一致：`crop = [左, 上, 右, 下]`（比例），条目 `{k:'pen'|'erase', w, p}`、`{k:'arrow'|'line'|'ellipse'|'rect'|'fill', c, w, p:[起点,终点]}`、`{k:'text', c, s, x, y, t}`；坐标是镜像后整张图的像素，裁剪最后做；线宽字号按 `图宽/1280`（最少 0.6）换算。这些数据只在窗口里用，不存盘。
+
+入口三个，都进同一个窗口：缩放框右上角的「✏ 编辑」（定位结果直接复用 `ImageResizeManager.locate()`）、命令「编辑光标处图片」、`workspace.on('file-menu')` 里对图片文件的一项。第四个入口（编辑器里右键图片的菜单）没有做：Obsidian 1.13 没有可挂菜单的公开事件，不猜内部 DOM。
+
+状态在弹窗实例上（没有全局 `SE`），`document`/`window` 从 `modalEl.ownerDocument`/`defaultView` 取，弹出窗口里也能用。按钮、菜单用 `createEl` 和 `createElementNS` 建，不用 `innerHTML`。图片走 `vault.readBinary` → `Blob` → `createObjectURL` → `Image`，不用 `getResourcePath`，避免画布被跨源污染而导不出来；关窗口时 `revokeObjectURL`。
+
+快捷键注册在 `Modal.scope`（Ctrl/Cmd+Z、Ctrl+Y、Ctrl+Shift+Z、Delete、Ctrl+C、Ctrl+S、Esc），另加一层 `modalEl` 捕获监听做兜底；两处用事件上的同一个标记去重，执行一次。写字时事件目标是 textarea/input，两层都放行，交给文本框自己处理，避免抢走输入法。
+
+保存顺序（任何一步失败都不写文件）：没改过 → 直接关窗口、不写、不弹确认；确认框（自己的 `Modal`，不用 `window.confirm`；`metadataCache.resolvedLinks` 数出还有几篇笔记引用这张图）；`adapter.stat` 核对 mtime 与 size 未变；按裁剪范围导出并按原格式编码（png；jpg/webp 质量 0.92）；`blob.type` 与文件格式不一致则拒绝（某些设备存不了 webp）；`vault.modifyBinary` 覆盖同一个文件。**不留原图备份、不调用 `createBinary`/`writeBinary`**（用户明确要求，测试专门断言）。克隆窗口的关闭路径（包括 Obsidian 自己的 Esc 和标题栏关闭按钮）都先经过「放弃这次的修改？」。
+
+裁剪改变了比例、而笔记里这张图写的是 `|宽x高` 时，保存后调用 `ImageResizeManager.commit(source, 原宽度, null)` 去掉高度，避免被拉变形；失败只提示，不影响图片已保存。
+
+能编辑：库里的 png / jpg / webp。拒绝并说明原因：网络图片、gif、svg、bmp / avif / heic / tif、Excalidraw 绘图、找不到文件。手机上超过 16,777,216 像素拒绝（iOS 画布上限），电脑上超过约 5000 万像素只提示可能慢。
 
 ## Text styles
 

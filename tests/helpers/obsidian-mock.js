@@ -25,13 +25,42 @@ class Menu {
   showAtPosition(){window.lastMenu=this;return this;}
 }
 const setIcon=(el,icon)=>{el.dataset.icon=icon;};
+// Scopes and their key handling, as Obsidian's Modal gives them: the topmost
+// open modal receives the key first and can stop Obsidian's own commands.
+class Scope {
+  constructor(parent){this.parent=parent||null;this.keys=[];}
+  register(modifiers,key,func){const entry={modifiers:(modifiers||[]).map(m=>String(m).toLowerCase()),key:String(key).toLowerCase(),func};this.keys.push(entry);return entry;}
+  unregister(entry){const index=this.keys.indexOf(entry);if(index>=0)this.keys.splice(index,1);return this;}
+}
+const openModals=[];
+const modifiersMatch=(modifiers,event)=>{
+  const want=new Set(modifiers);
+  const ctrl=!!(event.ctrlKey||event.metaKey);
+  if(want.has('mod')||want.has('ctrl')||want.has('meta')){ if(!ctrl) return false; }
+  else if(ctrl) return false;
+  if(want.has('shift')!==!!event.shiftKey) return false;
+  if(want.has('alt')!==!!event.altKey) return false;
+  return true;
+};
+// Capture phase, like Obsidian's keymap: the scope therefore sees the key
+// before a modal's own listener can.
+document.addEventListener('keydown',event=>{
+  const modal=openModals[openModals.length-1];
+  if(!modal)return;
+  const key=String(event.key||'').toLowerCase();
+  for(const entry of [...modal.scope.keys].reverse()){
+    if(entry.key!==key||!modifiersMatch(entry.modifiers,event))continue;
+    if(entry.func(event)===false){event.preventDefault();event.stopPropagation();return;}
+  }
+},true);
 // Network goes through window.requestUrlMock, which each test scripts.
 const requestUrl=options=>window.requestUrlMock ? window.requestUrlMock(options) : Promise.reject(new Error('offline'));
 class Modal {
-  constructor(app){this.app=app;this.modalEl=document.createElement('div');this.modalEl.className='modal';this.titleEl=document.createElement('div');this.titleEl.className='modal-title';this.contentEl=document.createElement('div');this.modalEl.append(this.titleEl,this.contentEl);}
-  open(){document.body.appendChild(this.modalEl);this.onOpen();}
-  close(){this.onClose?.();this.modalEl.remove();}
+  constructor(app){this.app=app;this.scope=new Scope();this.modalEl=document.createElement('div');this.modalEl.className='modal';this.titleEl=document.createElement('div');this.titleEl.className='modal-title';this.contentEl=document.createElement('div');this.contentEl.className='modal-content';this.modalEl.append(this.titleEl,this.contentEl);}
+  open(){document.body.appendChild(this.modalEl);openModals.push(this);this.onOpen();}
+  close(){const index=openModals.indexOf(this);if(index>=0)openModals.splice(index,1);this.onClose?.();this.modalEl.remove();}
 }
+const Platform={isMobile:false,isDesktop:true,isPhone:false,isTablet:false};
 class Setting {
   constructor(el){this.settingEl=el.createDiv({cls:'setting-item'});this.info=this.settingEl.createDiv();this.controlEl=this.settingEl.createDiv();}
   setName(name){this.info.createDiv({text:name});return this;}
@@ -59,4 +88,4 @@ const normalizePath=p=>p.replace(/\\/g,'/').replace(/\/{2,}/g,'/');
 class Component {load(){this.loaded=true;}unload(){this.loaded=false;window.unloadedComponents=(window.unloadedComponents||0)+1;}addChild(c){return c;}register(){}}
 // Rendering like Reading view: marked stands in for Obsidian's renderer.
 const MarkdownRenderer={render:async(app,markdown,el)=>{el.innerHTML=require('marked').marked.parse(markdown);}};
-module.exports={Component,MarkdownRenderer,Plugin,PluginSettingTab,Setting,Modal,Notice,MarkdownView,Menu,setIcon,requestUrl,editorInfoField,normalizePath,notices};
+module.exports={Component,MarkdownRenderer,Plugin,PluginSettingTab,Setting,Modal,Notice,MarkdownView,Menu,Scope,Platform,setIcon,requestUrl,editorInfoField,normalizePath,notices};
