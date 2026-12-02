@@ -143,13 +143,14 @@ class ImageEditModal extends Modal {
   onOpen() {
     super.onOpen?.();
     const el = this.modalEl;
-    this.doc = el.ownerDocument;
+    // Modal.doc is a getter in Obsidian: keep our own, differently named field.
+    this.viewDoc = el.ownerDocument;
     el.classList.add('tet-image-edit-modal');
     if (this.options.isMobile) el.classList.add('is-mobile');
     this.titleEl.setText('编辑图片');
     this.buildUi();
     this.ctx = this.canvas.getContext('2d');
-    this.layer = this.doc.createElement('canvas');
+    this.layer = this.viewDoc.createElement('canvas');
     this.metrics = makeMetrics(this.ctx);
     this.canvas.width = this.W;
     this.canvas.height = this.H;
@@ -164,7 +165,7 @@ class ImageEditModal extends Modal {
   onClose() {
     this.finishText(true);
     this.modalEl.removeEventListener('keydown', this.onKeyDown, true);
-    this.doc.defaultView?.removeEventListener('resize', this.onResize);
+    this.viewDoc.defaultView?.removeEventListener('resize', this.onResize);
     for (const entry of this.scopeKeys) this.scope?.unregister?.(entry);
     this.scopeKeys = [];
     this.contentEl.empty();
@@ -207,7 +208,7 @@ class ImageEditModal extends Modal {
       if (entry.menu) button.dataset.menu = entry.menu;
       if (entry.icon === 'color') {
         this.swatch = button.createEl('i', { cls: 'tet-image-edit-swatch' });
-      } else button.appendChild(iconEl(this.doc, entry.icon));
+      } else button.appendChild(iconEl(this.viewDoc, entry.icon));
     }
 
     const right = this.foot.createDiv({ cls: 'tet-image-edit-foot-r' });
@@ -237,7 +238,7 @@ class ImageEditModal extends Modal {
 
   layout() {
     if (!this.W) return;
-    const win = this.doc.defaultView;
+    const win = this.viewDoc.defaultView;
     const footHeight = this.foot.offsetHeight;
     const availWidth = Math.max(200, win.innerWidth * 0.98 - 40);
     const availHeight = Math.max(150, win.innerHeight * 0.98 - footHeight - 50);
@@ -335,9 +336,9 @@ class ImageEditModal extends Modal {
         const option = this.pop.createEl('button', { cls: 'tet-image-edit-option' });
         option.dataset.v = value;
         if (value === this.st.width) option.classList.add('on');
-        const line = this.doc.createElementNS(SVG_NS, 'svg');
+        const line = this.viewDoc.createElementNS(SVG_NS, 'svg');
         line.setAttribute('width', '28'); line.setAttribute('height', '12');
-        const stroke = this.doc.createElementNS(SVG_NS, 'line');
+        const stroke = this.viewDoc.createElementNS(SVG_NS, 'line');
         for (const [k, v] of Object.entries({ x1: 2, y1: 6, x2: 26, y2: 6, stroke: 'currentColor', 'stroke-width': Math.min(10, value), 'stroke-linecap': 'round' })) stroke.setAttribute(k, String(v));
         line.appendChild(stroke); option.appendChild(line);
         option.createSpan({ text: name + ' ' + value });
@@ -605,7 +606,7 @@ class ImageEditModal extends Modal {
 
   // ---- copy and save a copy -------------------------------------------
   async exportBlobPng() {
-    return exportBlob(this.doc, this.options.image, {
+    return exportBlob(this.viewDoc, this.options.image, {
       crop: this.st.crop, flip: this.st.flip, items: this.st.items, width: this.W, height: this.H,
     }, 'image/png');
   }
@@ -690,7 +691,7 @@ class ImageEditModal extends Modal {
     this.onKeyDown = event => { this.handleKey(event); };
     this.modalEl.addEventListener('keydown', this.onKeyDown, true);
     this.onResize = () => { if (this.W) { this.layout(); this.render(); } };
-    this.doc.defaultView?.addEventListener('resize', this.onResize);
+    this.viewDoc.defaultView?.addEventListener('resize', this.onResize);
 
     // Obsidian hands the keys to the topmost modal scope before its own
     // undo/save commands; registering here is what keeps them apart.

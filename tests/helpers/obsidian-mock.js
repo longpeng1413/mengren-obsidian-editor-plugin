@@ -57,6 +57,8 @@ document.addEventListener('keydown',event=>{
 const requestUrl=options=>window.requestUrlMock ? window.requestUrlMock(options) : Promise.reject(new Error('offline'));
 class Modal {
   constructor(app){this.app=app;this.scope=new Scope();this.modalEl=document.createElement('div');this.modalEl.className='modal';this.titleEl=document.createElement('div');this.titleEl.className='modal-title';this.contentEl=document.createElement('div');this.contentEl.className='modal-content';this.modalEl.append(this.titleEl,this.contentEl);}
+  // Obsidian exposes doc as a getter; assigning to it throws.
+  get doc(){return document;}
   open(){document.body.appendChild(this.modalEl);openModals.push(this);this.onOpen();}
   close(){const index=openModals.indexOf(this);if(index>=0)openModals.splice(index,1);this.onClose?.();this.modalEl.remove();}
 }
