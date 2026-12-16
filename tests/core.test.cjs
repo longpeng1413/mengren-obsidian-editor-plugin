@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {classify,blankSpacing,paintedGaps,formatNote,scanImages,imageDimensions,resizedToken,sameDocumentPatch,splitPipes,dragSize,tableCellRange}=require('../src/markdown.mjs');
+const {classify,blankSpacing,paintedGaps,formatNote,scanImages,imageDimensions,resizedToken,sameDocumentPatch,splitPipes,dragSize,tableCellRange,toggleBulletList}=require('../src/doc-model.mjs');
 const {stylePatch}=require('../src/text-style.mjs');
 const {
   TEXT_LH, WIDTHS, SIZES, COLORS, SHAPES, DEFAULT_PREFS, MIN_CROP,
@@ -8,7 +8,7 @@ const {
   fitScale, textBox, arrowTips, hitText, eraseTexts, mirrorItems, mirrorCrop, cropDrag,
   cropRect, hasChanges, aspectChanged, snapshotOf, restoreFrom, widthLabel, sizeLabel,
   sanitizePrefs, mimeFor, normalizedMime, refusalFor, sizeWarning,
-}=require('../src/image-edit-core.mjs');
+}=require('../src/image-editor.mjs');
 
 test('one separator collapses; each additional saved plain blank stays visible',()=>{
   for(let count=1;count<=4;count++) {
@@ -222,7 +222,7 @@ test('Markdown images preserve nested destination parentheses and titles',()=>{
   assert.equal(resizedToken(scanImages(nested)[0],320),'![图|320](https://example.com/a(b).png "标题")');
 });
 test('old numeric-only alt dimension is replaced, not retained as fake alias',()=>{
-  assert.equal(resizedToken(scanImages('![250](https://example.com/a.png)')[0],320),'![|320](https://example.com/a.png)');
+  assert.equal(resizedToken(scanImages('![250](https://example.com/a.png)')[0],320),'![320](https://example.com/a.png)');
 });
 test('reference images resize alt and preserve definitions',()=>{
   for(const input of ['![描述][chart]\n\n[chart]: 图.png','![chart][]\n\n[chart]: 图.png']) {
@@ -310,7 +310,7 @@ test('clear covers selected legacy siblings but never changes unselected sibling
   assert.equal(stylePatch(custom,0,custom.length,'clear').text,custom);
 });
 
-const {speechSegments,segmentAt}=require('../src/speech-text.mjs');
+const {speechSegments,segmentAt}=require('../src/speech.mjs');
 test('read-aloud sentences skip metadata, code, math, comments, URLs and embeds, keeping source offsets',()=>{
   const text=['---','tags: [甲]','---','# 标题 #标签','> [!note] 提示标题','> 引用，含[[笔记/甲.md#小节|别名]]和[[乙#二级]]。','','```js','const a=1;','```',
     '正文$x^2$公式%%注释%%，[文字](https://a.com)，网址 https://b.com/x 结束。![[图.png]]![说明](c.png)','| 层次 | 职责 |','| --- | --- |','| 甲 | 乙 |','',
@@ -354,7 +354,7 @@ test('read-aloud skips bracketed video timestamps but keeps ordinary times',()=>
   assert.deepEqual(speechSegments('[注意] 第 3 段 [1:2]').map(x=>x.text),['注意 第 3 段 1:2']);
 });
 
-const {blockAt,dropTargets,moveBlock}=require('../src/blocks.mjs');
+const {blockAt,dropTargets,moveBlock}=require('../src/doc-model.mjs');
 const blockDoc=['# 一','','段落一','续行','','## 甲','','- a','\t- a1','\t- a2','- b','','![[图.png]]','','## 乙','','正文乙','','# 二','','尾段',''].join('\n');
 test('drag blocks: heading carries its section, list item its children, paragraph its lines',()=>{
   const at=l=>{const b=blockAt(blockDoc,l);return b&&[b.kind,b.from,b.to];};
@@ -607,4 +607,60 @@ test('image edit: what may be edited, and what the limit warnings say',()=>{
   assert.equal(mimeFor('a/c.webp'),'image/webp');
   assert.equal(normalizedMime('image/jpg'),'image/jpeg');
   assert.equal(normalizedMime('IMAGE/PNG'),'image/png');
+});
+
+test('Bug #1: classify handles heading followed by pipe rule without infinite loop',()=>{
+  const res=classify('## 二级标题\n| --- | --- |\n> 引用文字');
+  assert.deepEqual(res.kinds,['heading','prose','protected']);
+  assert.deepEqual(res.table,[false,false,false]);
+});
+
+test('Bug #2: nested list before fenced code never leaks into following table & formatNote is idempotent',()=>{
+  const src='\t- 子项\n```js\nconst x = 1;\n```\n普通正文\n| 列1 | 列2 |\n| --- | --- |\n| A | B |';
+  const once=formatNote(src), twice=formatNote(once.text);
+  assert.equal(twice.inserted,0);
+  assert.equal(twice.text,once.text);
+  assert.ok(once.text.includes('| 列1 | 列2 |\n| --- | --- |\n| A | B |'));
+});
+
+test('Bug #5: toggleBulletList reverses prose, converts ordered lists, handles empty line & protects YAML/code',()=>{
+  const prose='  第一行\r\n  第二行';
+  const r1=toggleBulletList(prose,0,prose.length);
+  assert.equal(r1.text,'  - 第一行\r\n  - 第二行');
+  assert.equal(toggleBulletList(r1.text,r1.selectFrom,r1.selectTo).text,prose);
+  const empty=toggleBulletList('',0,0);
+  assert.equal(empty.text,'- ');
+  assert.equal(empty.selectFrom,2);
+  assert.equal(empty.selectTo,2);
+  assert.equal(toggleBulletList('  1. 第一项\n  2) 第二项',0,15).text,'  - 第一项\n  - 第二项');
+  const guarded='---\ntitle: a\n---\n```js\nx\n```\n正文';
+  assert.equal(toggleBulletList(guarded,0,guarded.length).text,'---\ntitle: a\n---\n```js\nx\n```\n- 正文');
+});
+
+test('Bug #6: list drag never degrades to tab and tab block never sticks to list',()=>{
+  const src='- 父项\n\t- 子项\n\n普通正文\n\n\t知识行';
+  const listB=blockAt(src,1);
+  assert.equal(listB.kind,'list');
+  for(const t of dropTargets(src,listB)){
+    const res=moveBlock(src,listB,t);
+    if(res) assert.equal(blockAt(res.text,res.line).kind,'list');
+  }
+  const tabB=blockAt(src,5);
+  assert.equal(tabB.kind,'tab');
+  for(const t of dropTargets(src,tabB)){
+    const res=moveBlock(src,tabB,t);
+    if(res) assert.equal(blockAt(res.text,res.line).kind,'tab');
+  }
+});
+
+test('Bug #7: speechSegments skips interval timestamps with dashes, tildes and links',()=>{
+  const segs=speechSegments('讲解 [15:24–15:58] 要点 [1:00:06-1:00:38] 补充 [05:10~06:20] 与 [12:00—13:00](https://a.com) 结束。');
+  assert.equal(segs.map(s=>s.text).join(' ').replace(/\s+/g,' '),'讲解 要点 补充 与 结束。');
+});
+
+test('Bug #8: resizedToken keeps pure numeric alt clean without leading pipe',()=>{
+  const tok=scanImages('![123](a.png)')[0];
+  const out=resizedToken(tok,500);
+  assert.equal(out,'![500](a.png)');
+  assert.deepEqual(imageDimensions(scanImages(out)[0]),{width:500,height:null});
 });

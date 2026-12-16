@@ -14,9 +14,6 @@ importers:
       '@codemirror/view':
         specifier: 6.38.6
         version: 6.38.6
-      marked:
-        specifier: 15.0.12
-        version: 15.0.12
     devDependencies:
       '@codemirror/commands':
         specifier: 6.10.1
@@ -27,6 +24,12 @@ importers:
       esbuild:
         specifier: 0.25.11
         version: 0.25.11
+      fast-check:
+        specifier: ^3.23.2
+        version: 3.23.2
+      marked:
+        specifier: 15.0.12
+        version: 15.0.12
       playwright:
         specifier: 1.56.1
         version: 1.56.1
@@ -221,6 +224,10 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  fast-check@3.23.2:
+    resolution: {integrity: sha512-h5+1OzzfCC3Ef7VbtKdcv7zsstUQwUDlYpUTvjeUsJAssPgLn7QzbboPtL5ro04Mq0rPOsMzl7q5hIbRs2wD1A==}
+    engines: {node: '>=8.0.0'}
+
   fsevents@2.3.2:
     resolution: {integrity: sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -240,6 +247,9 @@ packages:
     resolution: {integrity: sha512-aFi5B0WovBHTEvpM3DzXTUaeN6eN0qWnTkKx4NQaH4Wvcmc153PdaY2UBdSYKaGYw+UyWXSVyxDUg5DoPEttjw==}
     engines: {node: '>=18'}
     hasBin: true
+
+  pure-rand@6.1.0:
+    resolution: {integrity: sha512-bVWawvoZoBYpp6yIoQtQXHZjmz35RSVHnUOTefl8Vcjr8snTPY1wnpSPMWekcFwbxI6gtmT7rSYPFvz71ldiOA==}
 
   style-mod@4.1.4:
     resolution: {integrity: sha512-XXWIQt633/EpAFx8aZDOTjBzrCaGmhvEQlQo6MVPfa2OzO2cWo+4hV9h+6UkHYlXGfy+ODXKUdP7Pthmcu5ATw==}
@@ -397,6 +407,10 @@ snapshots:
       '@esbuild/win32-ia32': 0.25.11
       '@esbuild/win32-x64': 0.25.11
 
+  fast-check@3.23.2:
+    dependencies:
+      pure-rand: 6.1.0
+
   fsevents@2.3.2:
     optional: true
 
@@ -409,6 +423,8 @@ snapshots:
       playwright-core: 1.56.1
     optionalDependencies:
       fsevents: 2.3.2
+
+  pure-rand@6.1.0: {}
 
   style-mod@4.1.4: {}
 

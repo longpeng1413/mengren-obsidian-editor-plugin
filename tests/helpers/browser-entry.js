@@ -1,12 +1,12 @@
 // ESM imports, like src/: one instance of each CodeMirror package in the bundle.
-import {EditorState,StateField} from '@codemirror/state';
+import {EditorState,StateEffect,StateField} from '@codemirror/state';
 import {EditorView,Decoration,WidgetType} from '@codemirror/view';
 import {history,undo,redo,isolateHistory} from '@codemirror/commands';
 import {codeFolding,foldEffect,foldedRanges} from '@codemirror/language';
 import {marked} from 'marked';
 import {editorInfoField,MarkdownView,notices,Menu,Platform} from './obsidian-mock';
 import Trader from '../../src/main.mjs';
-import {scanImages,isExcalidraw,formatNote} from '../../src/markdown.mjs';
+import {scanImages,isExcalidraw,formatNote} from '../../src/doc-model.mjs';
 
 for(const proto of [HTMLElement.prototype,DocumentFragment.prototype]) {
   proto.createEl=function(tag,options={}){const el=document.createElement(tag);if(options.text)el.textContent=options.text;if(options.cls)el.className=options.cls;for(const [k,v] of Object.entries(options.attr||{}))el.setAttribute(k,v);this.appendChild(el);return el;};
@@ -81,10 +81,6 @@ function widgets(state) {
     }
     else if(lines[i]==='![[绘图块.md]]') marks.push(Decoration.replace({widget:new DrawingWidget(),block:true}).range(offset,offset+lines[i].length));
     else if(/^!\[/.test(lines[i])) marks.push(Decoration.replace({widget:new PreviewWidget(lines[i]),block:true}).range(offset,offset+lines[i].length));
-    else {
-      const regex=/<span data-mengren-style="1" style="[^"]*">[\s\S]*?<\/span>/g;let match;
-      while((match=regex.exec(lines[i])))marks.push(Decoration.replace({widget:new InlineHTMLWidget(match[0])}).range(offset+match.index,offset+regex.lastIndex));
-    }
     offset+=lines[i].length+1;
   }
   return Decoration.set(marks,true);
@@ -166,7 +162,8 @@ async function setup(text,mode='live') {
     text:()=>mode==='live'?cm.state.doc.toString():store.get(file.path),command:id=>plugin.commands.get(id).editorCallback(info.editor,info),undo:()=>undo(cm),redo:()=>redo(cm),excalidraw:value=>excalidraw=value,
     // Fold a heading's section the way Obsidian does: from the heading line end.
     fold:(a,b)=>cm.dispatch({effects:foldEffect.of({from:cm.state.doc.line(a).to,to:cm.state.doc.line(b).to})}),
-    folds:()=>{const out=[];foldedRanges(cm.state).between(0,cm.state.doc.length,(f,t)=>{out.push([cm.state.doc.lineAt(f).number,cm.state.doc.lineAt(t).number]);});return out;}};
+    folds:()=>{const out=[];foldedRanges(cm.state).between(0,cm.state.doc.length,(f,t)=>{out.push([cm.state.doc.lineAt(f).number,cm.state.doc.lineAt(t).number]);});return out;},
+    cmMod:{StateEffect,StateField,Decoration,EditorView,InlineHTMLWidget}};
   return true;
 }
 window.setup=setup;window.rendered=rendered;window.formatNote=formatNote;

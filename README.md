@@ -30,7 +30,7 @@ The optional formatting command inserts the standard blank lines that Markdown p
 
 ### Native editing
 
-The plugin registers no keyboard handlers. Enter, Shift+Enter, Tab and Backspace, as well as list, quote and indentation continuation, are handled entirely by Obsidian. A blank line that holds the caret stays visible and editable, and collapses again when you move away. Source mode stays native.
+Enter, Shift+Enter, Tab and Backspace, as well as list, quote and indentation continuation, are handled by Obsidian. The plugin only adds a **Toggle bullet list** command (default hotkey `Ctrl/Cmd+Shift+8`) and keyboard shortcuts while an image resize frame is selected (`Delete`/`Backspace` to delete in place without scroll jump, `Enter` to insert a line below, arrow keys to move the caret, and `Ctrl/Cmd+C`/`X` to copy or cut). A blank line that holds the caret stays visible and editable, and collapses again when you move away. Source mode stays native.
 
 ### Image resizing
 
@@ -44,7 +44,7 @@ Click an image and press **✏ 编辑** at the top right of the resize frame, pu
 
 ### Text color, highlight and underline
 
-Apply text colors, background highlights and underlines from the editor context menu, the command palette or hotkeys you assign. Each property can be added, changed or cleared on its own; they merge into a single readable HTML span while bold, italic, strikethrough and links keep their native Markdown syntax. Six palette slots are customizable. Inline code, wiki links, escapes and link targets are protected.
+Apply text colors, background highlights and underlines from the floating selection toolbar (supports single-line and multi-line selections), the editor context menu, the command palette or hotkeys you assign. In Live Preview, `<span data-mengren-style="1" ...>` tags stay hidden so you can click directly inside colored text to edit without exposing raw HTML; Source mode shows the real markup. Each property can be added, changed or cleared on its own; they merge into a single readable HTML span while bold, italic, strikethrough and links keep their native Markdown syntax. Six palette slots are customizable. Inline code, wiki links, escapes and link targets are protected.
 
 ### Listening (read aloud)
 
@@ -114,9 +114,11 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 > **Mengren Editor（猛人编辑器）**，原名「猛人obsidian编辑插件」。0.1.8 起为符合 Obsidian 社区目录规则（名称不能含 “Obsidian”），显示名改为 Mengren Editor；内部 ID `trader-editor-tools` 不变，已有设置、快捷键和备份不受影响。
 
-版本 **0.1.27**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
+版本 **0.2.0**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
 
 [下载发布版](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/releases/latest) · [更新记录](CHANGELOG.md) · [开发指南](CONTRIBUTING.md) · [架构](docs/ARCHITECTURE.md) · [测试记录](TESTING.md) · [问题反馈](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/issues)
+
+0.2.0 **架构升级与体验增强**：增量文档模型带来千倍性能提升并移除运行时 `marked` 依赖，源码与产物体积双减半；实时预览彩色文字零 HTML 暴露且点击中间可直接编辑；支持跨行选中浮动样式条；新增 `Ctrl/Cmd+Shift+8` 无序列表切换快捷键；单击选中图片按 `Delete/Backspace` 可原地删除不跳顶；完成 8 类 Bug 修复与 11 项属性测试保护。
 
 0.1.27 新增 **图片编辑**：点图片后缩放框上的「✏ 编辑」（或命令、文件列表右键）打开窗口，能裁剪、镜像、画笔、箭头、直线、圆形、方框、实心框、文字、橡皮，能复制图片、另存副本；保存直接覆盖原图、不留备份（按用户要求），保存前确认一次。
 
@@ -232,7 +234,7 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 ### 原生编辑逻辑与空白输入行
 
-从 0.1.4 开始移除原来的 Enter 分段增强。Enter、Shift+Enter、Tab、Backspace 全部交给 Obsidian 原生编辑器处理；引用/列表延续和退出、缩进续行遵守 Obsidian 的设置，不另写一套规则。旧 `paragraphEnter` 设置被忽略，不再显示该开关。普通正文回车不会自动变成双换行；需要独立段落时使用标准空行，或主动运行格式化预览。
+从 0.1.4 开始移除原来的 Enter 分段增强。Enter、Shift+Enter、Tab、Backspace 等常规文本输入与列表/引用延续全部交给 Obsidian 原生编辑器处理；旧 `paragraphEnter` 设置被忽略，不再显示该开关。普通正文回车不会自动变成双换行；需要独立段落时使用标准空行，或主动运行格式化预览。0.2.0 仅在以上基础上额外提供 **切换无序列表** 命令（默认快捷键 `Ctrl/Cmd+Shift+8`，可在 Obsidian 快捷键设置中修改或取消）以及 **单击选中图片缩放框时的键盘操作**（`Delete/Backspace` 原地删除、`Enter` 下方换行、方向键移光标、`Ctrl/Cmd+C/X` 复制剪切）。
 
 编辑器获得焦点时，光标/选区所在的空白行、仅含 Tab 的行和空引用前缀行保留正常可见行高，可以继续输入和撤销。光标移走或编辑器失焦后，单个结构性空行恢复紧凑显示；空白笔记保持可点击。这个临时输入空间不会写入额外空行。源码模式仍使用原生空行显示。
 
@@ -282,7 +284,9 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 工具栏从左到右：裁剪、镜像 ｜ 画笔、箭头、直线、圆形、方框、实心框、文字、橡皮 ｜ 粗细、字号、颜色 ｜ 撤销、恢复、清除 ｜ 复制、另存。写字时单击落点输入，Enter 写完、Shift+Enter 换行、Esc 只取消这一段；写完的文字可以单击再改、拖动挪位置，选中后改颜色或字号会直接作用在它身上。橡皮碰到文字整段擦掉，画笔线条可以擦掉一部分。
 
-快捷键和猛人学习的截图编辑一样：右键撤销、Ctrl+右键恢复、Ctrl/Cmd+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 恢复、Delete 删除选中的文字（没选中时清除全部，两者都能撤销）、Ctrl+C 复制、Ctrl+S 另存副本。这些键在窗口里被拦住，不会触发 Obsidian 自己的撤销和保存。「恢复原图」回到这次打开时的样子（清掉这次的标注、镜像和裁剪），不是找回以前覆盖掉的图。
+快捷键和猛人学习的截图编辑一样：右键撤销、Ctrl+右键恢复、Ctrl/Cmd+Z 撤销、Ctrl+Y 或 Ctrl+Shift+Z 恢复、Delete / Backspace 删除选中的文字（未选中文字时提示点工具栏垃圾桶按钮，防止误触清空全部画笔与箭头）、Ctrl+C 复制、Ctrl+S 另存副本。这些键在窗口里被拦住，不会触发 Obsidian 自己的撤销和保存。「恢复原图」回到这次打开时的样子（清掉这次的标注、镜像和裁剪），不是找回以前覆盖掉的图。
+
+编辑模式下单击选中图片出现缩放框时，还可直接按键盘操作（页面滚动位置保持绝对不变）：**Delete / Backspace** 直接删除该图片（独立图片行会自然闭合多余分隔空行，表格单元格内仅删图片本身并保持列数）；**Enter** 在图片下方新建空行并置入光标；**ArrowUp / ArrowDown / ArrowLeft / ArrowRight** 移动光标到图片前/后；**Ctrl/Cmd+C / X** 复制或剪切图片源码。
 
 **保存 = 直接覆盖原图，不留备份。** 点「完成」时先确认一次；这张图还被别的笔记引用时，确认框会写明它们都会一起变。确认后按原格式写回同一个文件，笔记里的链接不变，尺寸也不变。因为标注只在窗口里存在，箭头和文字会烧进像素：下次再编辑时不能再拖动或修改，撤销也只在这一次窗口中有效。JPG 每保存一次会再压缩一次（质量 0.92，肉眼基本看不出）。
 
@@ -295,6 +299,9 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 编辑模式下选中一个段落内的文字：
 
 - 右键 → “猛人编辑：文字颜色…”或“背景高亮…” → 选颜色。
+- **wolai 式选中浮动样式条**：编辑模式下在单行或多行内选中正文文字后，选区正上方自动浮现紧凑工具条，可直接点颜色圆点批量赋文字色/背景高亮、切换 `U` 下划线、一键清除样式或切换无序列表（单步撤销），并实时同步设置页自定义配色。
+- **Live Preview 零代码外露**：编辑模式下无论光标是否停在彩色文字内部，`<span data-mengren-style="1" ...>` 开闭标签都会自动折叠隐形并设为原子跳过区间，直接点击彩色文字中间即可精准落入光标编辑，不会整壳全选覆盖或把光标插进 HTML 属性里；删空最后一个字符时自动连同空标签外壳一并清理。切换为源码模式（Source Mode）时照常显示真实源码。
+- **快速切换无序列表**：内置命令 **切换无序列表**（默认快捷键 `Ctrl/Cmd+Shift+8`），可在普通正文、无序列表与有序列表之间单事务可逆切换，自动跳过 YAML 与代码块。
 - 命令面板搜索插件名，运行颜色、高亮、切换下划线、清除样式命令。
 - 常用颜色在设置页自定义。前 9 个槽位各有独立颜色/高亮命令，可在 Obsidian 快捷键页绑定，例如 Alt+1。插件不强占默认快捷键。
 

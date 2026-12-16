@@ -12,7 +12,7 @@ before(async()=>{
   const bundle=await build({entryPoints:[path.join(__dirname,'helpers/browser-entry.js')],bundle:true,write:false,platform:'browser',format:'iife',alias:{obsidian:path.join(__dirname,'helpers/obsidian-mock.js'),
     // CodeMirror ships ESM and CJS builds; pin one file so import and require share instances.
     '@codemirror/state':path.join(root,'node_modules/@codemirror/state/dist/index.js'),'@codemirror/view':path.join(root,'node_modules/@codemirror/view/dist/index.js')}});
-  browser=await chromium.launch({executablePath:process.env.TET_BROWSER || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true});
+  browser=await chromium.launch({executablePath:process.env.TET_BROWSER || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true,args:['--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding']});
   page=await browser.newPage({viewport:{width:1200,height:900}});
   await page.route('https://fixture.invalid/**',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#d8eaff"/><text x="20" y="50" font-size="20">Trader Chart</text></svg>'}));
   page.bundle=bundle.outputFiles[0].text;
@@ -173,7 +173,7 @@ test('native-style command flow retains selected bold semantics, independent cle
 test('real CM HTML widgets inherit derived Markdown semantics, refresh on edit and clean up',async()=>{
   for(const sample of styleCases()) {
     await setup(sample.markdown);
-    const span=page.locator('.cm-html-embed span[data-mengren-style]');
+    const span=page.locator('.cm-content [data-mengren-style]');
     if(!(await span.count()))continue;
     await page.waitForTimeout(80);
     if(sample.expected.bold)assert.equal(await span.first().evaluate(n=>getComputedStyle(n).fontWeight),'600',sample.name);
@@ -185,7 +185,7 @@ test('real CM HTML widgets inherit derived Markdown semantics, refresh on edit a
   await setup('~~**'+span+'**~~');await page.waitForTimeout(80);
   assert.equal(await page.locator('[data-mengren-style]').evaluate(n=>getComputedStyle(n).textDecorationLine),'underline line-through');
   await page.evaluate(()=>fixture.cm.dispatch({changes:[{from:0,to:4},{from:fixture.cm.state.doc.length-4,to:fixture.cm.state.doc.length}]}));
-  await page.waitForFunction(()=>!document.querySelector('[data-mengren-style]').classList.contains('tet-native-strong'));
+  await page.waitForFunction(()=>!document.querySelector('[data-mengren-style]').classList.contains('tet-s-b'));
   assert.equal(await page.locator('[data-mengren-style]').evaluate(n=>getComputedStyle(n).fontWeight),'400');
   assert.equal(await page.locator('[data-mengren-style]').evaluate(n=>getComputedStyle(n).textDecorationLine),'underline');
 });
@@ -1083,6 +1083,7 @@ test('code blocks, quotes and tables get a handle and drag whole',async()=>{
 async function touchPage() {
   const context=await browser.newContext({viewport:{width:420,height:1600},hasTouch:true,isMobile:true});
   const p=await context.newPage();
+  await p.bringToFront();
   await p.route('https://fixture.invalid/**',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#d8eaff"/></svg>'}));
   // Obsidian mobile lays out at device width, like any phone page with this tag.
   await p.setContent('<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>');
@@ -1214,7 +1215,7 @@ test('touch: long press and release in place opens Obsidian\'s long-press menu, 
     await p.waitForFunction(()=>[...document.images].every(i=>i.complete));await p.waitForTimeout(100);
     await p.evaluate(()=>{window.menuAt=[];document.querySelector('img').addEventListener('contextmenu',e=>menuAt.push(['img',e.clientX,e.clientY]));fixture.cm.contentDOM.addEventListener('contextmenu',e=>{if(e.target.tagName!=='IMG')menuAt.push(['text',e.clientX,e.clientY]);});});
     const img=await p.locator('img').boundingBox(),cx=Math.round(img.x+img.width/2),cy=Math.round(img.y+img.height/2);
-    await touch('touchStart',cx,cy);await p.waitForTimeout(450);
+    await touch('touchStart',cx,cy);await p.waitForSelector('.tet-drag-ghost');
     assert.equal(await p.locator('.tet-drag-ghost').count(),1);
     await touch('touchMove',cx+3,cy+2);await p.waitForTimeout(16);
     await touch('touchEnd');await p.waitForTimeout(60);
@@ -1667,4 +1668,220 @@ test('image editing: a stroke looks the same on a tall phone screenshot as on a 
   assert.ok(tall.run>wide.run*2,'the tall picture gets thicker strokes in picture pixels: '+tall.run+' vs '+wide.run);
   assert.ok(Math.abs(wide.screen-tall.screen)/Math.max(wide.screen,tall.screen)<0.5,
     'on-screen thickness is about the same: '+wide.screen.toFixed(1)+' vs '+tall.screen.toFixed(1)+' screen px');
+});
+
+test('I7 & Bug #4: Live Preview hides style HTML, strips emptied shells on Backspace, and shows floating toolbar',async()=>{
+  await page.bringToFront();
+  await setup('前文 **<span data-mengren-style="1" style="color: #d64545;">重点</span>** 后文');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm,idx=cm.state.doc.toString().indexOf('重点')+1;
+    cm.dispatch({selection:{anchor:idx}});
+  });
+  await page.waitForTimeout(40);
+  const view=await page.evaluate(()=>({
+    text:fixture.cm.contentDOM.textContent,
+    hasBold:!!fixture.cm.contentDOM.querySelector('.tet-styled.tet-s-b'),
+    color:fixture.cm.contentDOM.querySelector('.tet-styled')?.style.color||'',
+  }));
+  assert.equal(view.text.includes('<span'),false);
+  assert.equal(view.text.includes('data-mengren-style'),false);
+  assert.equal(view.hasBold,true);
+  assert.ok(view.color.length>0);
+
+  await setup('<span data-mengren-style="1" style="color: #d64545;">中</span>');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm,pos=cm.state.doc.toString().indexOf('中')+1;
+    cm.dispatch({selection:{anchor:pos}});
+  });
+  await page.keyboard.press('Backspace');
+  assert.equal(await page.evaluate(()=>fixture.cm.state.doc.toString()),'');
+  await page.evaluate(()=>fixture.undo(fixture.cm));
+  assert.equal(await page.evaluate(()=>fixture.cm.state.doc.toString()),'<span data-mengren-style="1" style="color: #d64545;">中</span>');
+
+  await setup('选中这段文字');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm; cm.dispatch({selection:{anchor:2,head:4}});
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await page.waitForSelector('.tet-float-bar:not([hidden])');
+  await page.click('.tet-float-bar .tet-fb-dot');
+  assert.ok((await page.evaluate(()=>fixture.cm.state.doc.toString())).includes('<span data-mengren-style="1"'));
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm; cm.dispatch({selection:{anchor:0,head:1}});
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await page.waitForSelector('.tet-float-bar:not([hidden])');
+  await page.click('.tet-float-bar .tet-fb-btn[data-kind="bullet"]');
+  assert.ok((await page.evaluate(()=>fixture.cm.state.doc.toString())).startsWith('- '));
+
+  // 多行选区浮动条：批量上色 + 单步撤销 + 批量转无序列表 + 动态配色更新
+  await setup('第一行文字\n第二行文字\n第三行文字');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm;
+    cm.dispatch({selection:{anchor:1,head:cm.state.doc.length-1}});
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await page.waitForSelector('.tet-float-bar:not([hidden])');
+  await page.click('.tet-float-bar .tet-fb-dot');
+  const coloredMulti=await page.evaluate(()=>fixture.cm.state.doc.toString());
+  assert.equal((coloredMulti.match(/<span data-mengren-style="1"/g)||[]).length,3);
+  await page.evaluate(()=>fixture.undo(fixture.cm));
+  assert.equal(await page.evaluate(()=>fixture.cm.state.doc.toString()),'第一行文字\n第二行文字\n第三行文字');
+
+  await page.evaluate(()=>{
+    const cm=fixture.cm;
+    fixture.plugin.settings.colors=[{name:'新色',text:'#123456',background:'#abcdef'},...fixture.plugin.settings.colors.slice(1)];
+    cm.contentDOM.focus();
+    cm.dispatch({selection:{anchor:1,head:cm.state.doc.length-1}});
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await page.waitForFunction(()=>document.querySelector('.tet-float-bar:not([hidden]) .tet-fb-dot')?.dataset.val==='#123456');
+  await page.click('.tet-float-bar .tet-fb-btn[data-kind="bullet"]');
+  assert.equal(await page.evaluate(()=>fixture.cm.state.doc.toString()),'- 第一行文字\n- 第二行文字\n- 第三行文字');
+});
+
+test('I8 & Bug #3: selected image Delete/Backspace/Enter keeps scrollTop unchanged and preserves table columns',async()=>{
+  await page.bringToFront();
+  const lines=Array.from({length:90},(_,i)=>i===0?'顶部文字不能被删':i===44?'![图](https://fixture.invalid/a.png)':`第 ${i+1} 行正文内容`);
+  await setup(lines.join('\n'));
+  await page.waitForFunction(()=>[...document.images].every(i=>i.complete));
+  await page.evaluate(()=>{
+    const sc=fixture.cm.scrollDOM;
+    sc.style.height='260px'; sc.style.overflowY='auto';
+    const pos=fixture.cm.state.doc.line(45).from;
+    sc.scrollTop=Math.max(360,fixture.cm.lineBlockAt(pos).top-40);
+  });
+  await page.waitForTimeout(80);
+  const top0=await page.evaluate(()=>fixture.cm.scrollDOM.scrollTop);
+  assert.ok(top0>300,'scrollTop must be > 300, got '+top0);
+  const headBefore=await page.evaluate(()=>{
+    fixture.cm.dispatch({selection:{anchor:0}});
+    fixture.cm.contentDOM.blur();
+    return fixture.cm.state.selection.main.head;
+  });
+  await page.locator('.cm-content img').first().click();
+  await page.waitForSelector('.tet-resize-overlay');
+  const overlayCheck=await page.evaluate(()=>({
+    head:fixture.cm.state.selection.main.head,
+    focused:document.activeElement?.classList?.contains('tet-resize-overlay'),
+  }));
+  assert.equal(overlayCheck.head,headBefore,'clicking image must NOT move CM6 cursor into image source');
+  assert.equal(overlayCheck.focused,true,'.tet-resize-overlay must hold focus');
+  await page.keyboard.press('Delete');
+  assert.equal(await page.locator('.tet-resize-overlay').count(),0);
+  const afterDel=await page.evaluate(()=>({
+    text:fixture.cm.state.doc.toString(),
+    top:fixture.cm.scrollDOM.scrollTop,
+    editorFocused:fixture.cm.contentDOM.contains(document.activeElement),
+  }));
+  assert.equal(afterDel.top,top0);
+  assert.equal(afterDel.editorFocused,true);
+  assert.ok(afterDel.text.startsWith('顶部文字不能被删\n'));
+  assert.equal(afterDel.text.includes('![图]'),false);
+  await page.evaluate(()=>fixture.undo(fixture.cm));
+  assert.ok((await page.evaluate(()=>fixture.cm.state.doc.toString())).includes('![图](https://fixture.invalid/a.png)'));
+  await page.waitForTimeout(80);
+  await page.evaluate(t=>{ fixture.cm.scrollDOM.scrollTop=t; fixture.cm.scrollDOM.dispatchEvent(new Event('scroll')); },top0);
+  await page.waitForSelector('.cm-content img');
+  const top1=await page.evaluate(()=>fixture.cm.scrollDOM.scrollTop);
+  const box2=await page.locator('.cm-content img').first().boundingBox();
+  await page.mouse.click(box2.x+box2.width/2,box2.y+box2.height/2);
+  await page.waitForSelector('.tet-resize-overlay');
+  await page.keyboard.press('Enter');
+  const afterEnter=await page.evaluate(()=>({line46:fixture.cm.state.doc.line(46).text,top:fixture.cm.scrollDOM.scrollTop}));
+  assert.equal(afterEnter.line46,'');
+  assert.equal(afterEnter.top,top1);
+  await page.evaluate(()=>{ fixture.cm.scrollDOM.style.height=''; fixture.cm.scrollDOM.style.overflowY=''; });
+
+  await setup('| 列A | 列B |\n| --- | --- |\n| ![图](https://fixture.invalid/a.png) | 说明 |');
+  const tImg=await page.locator('.cm-table-widget img').first().boundingBox();
+  await page.mouse.click(tImg.x+tImg.width/2,tImg.y+tImg.height/2);
+  await page.waitForSelector('.tet-resize-overlay');
+  await page.keyboard.press('Backspace');
+  const row3=await page.evaluate(()=>fixture.cm.state.doc.line(3).text);
+  assert.equal(row3.includes('![图]'),false);
+  assert.equal((row3.match(/\|/g)||[]).length,3);
+});
+
+test('Bug #8: image editor safe Delete/Backspace and text cancel blur race',async()=>{
+  await setup('![图](https://fixture.invalid/a.png)');
+  await openEditor();
+  await chooseTool('text');
+  await dragCanvas([0.3,0.3],[0.3,0.3],1);
+  await page.waitForSelector('.tet-image-edit-text:not([hidden])');
+  await page.keyboard.type('草稿不保存');
+  await page.click('.tet-image-edit-cancel');
+  assert.equal(await page.locator('.tet-confirm-modal').count(),0);
+  assert.equal(await page.locator('.tet-image-edit-modal').count(),0);
+
+  await openEditor();
+  await chooseTool('arrow');
+  await dragCanvas([0.2,0.2],[0.6,0.2]);
+  await page.keyboard.press('Delete');
+  assert.ok((await page.textContent('.tet-image-edit-info')).includes('垃圾桶'));
+  await page.keyboard.press('Backspace');
+  assert.ok((await page.textContent('.tet-image-edit-info')).includes('垃圾桶'));
+
+  await chooseTool('text');
+  await dragCanvas([0.2,0.6],[0.2,0.6],1);
+  await page.waitForSelector('.tet-image-edit-text:not([hidden])');
+  await page.keyboard.type('临时文字');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  await saveAndConfirm();
+  assert.ok((await page.evaluate(()=>fixture.writes.length))>0);
+});
+
+test('clicking .cm-html-embed colored text places caret inside visible text and preserves span on typing',async()=>{
+  const spanSrc='<span data-mengren-style="1" style="color: #d64545; background-color: #ffd9dc;">带红字粉底的重点内容</span>';
+  await setup('前面正文\n'+spanSrc);
+  const {spFrom,spTo,openTo,closeFrom}=await page.evaluate(()=>{
+    const cm=fixture.cm,{StateEffect,StateField,Decoration,EditorView,InlineHTMLWidget}=fixture.cmMod;
+    const l2=cm.state.doc.line(2),raw=l2.text,oTo=l2.from+raw.indexOf('>')+1,cFrom=l2.from+raw.lastIndexOf('</span>');
+    const build=s=>{
+      const ln=s.doc.line(2),h=s.selection.main.head;
+      if(h>=ln.from&&h<=ln.to) return Decoration.none;
+      return Decoration.set([Decoration.replace({widget:new InlineHTMLWidget(ln.text)}).range(ln.from,ln.to)]);
+    };
+    const hostField=StateField.define({create:build,update:(_,tr)=>build(tr.state),provide:f=>EditorView.decorations.from(f)});
+    cm.dispatch({effects:StateEffect.appendConfig.of(hostField),selection:{anchor:0}});
+    cm.dom.addEventListener('mousedown',e=>{
+      if(!e.defaultPrevented&&e.target?.closest?.('.cm-html-embed')){
+        const ln=cm.state.doc.line(2);cm.dispatch({selection:{anchor:ln.from,head:ln.to}});
+      }
+    });
+    return {spFrom:l2.from,spTo:l2.to,openTo:oTo,closeFrom:cFrom};
+  });
+  await page.waitForSelector('.cm-html-embed');
+  const box=await page.locator('.cm-html-embed').boundingBox();
+  await page.mouse.click(box.x+box.width*0.5,box.y+box.height/2);
+  await page.waitForTimeout(40);
+  const sel=await page.evaluate(()=>({
+    embedCount:document.querySelectorAll('.cm-html-embed').length,
+    anchor:fixture.cm.state.selection.main.anchor,
+    head:fixture.cm.state.selection.main.head,
+  }));
+  assert.equal(sel.embedCount,0);
+  assert.equal(sel.anchor,sel.head);
+  assert.ok(sel.anchor>openTo&&sel.anchor<closeFrom,`caret ${sel.anchor} should be inside (${openTo}, ${closeFrom})`);
+  await page.keyboard.type('OK');
+  const textAfterType=await page.evaluate(()=>fixture.cm.state.doc.line(2).text);
+  assert.ok(textAfterType.startsWith('<span data-mengren-style="1" style="color: #d64545; background-color: #ffd9dc;">'));
+  assert.ok(textAfterType.endsWith('</span>'));
+  assert.ok(textAfterType.includes('OK'));
+  assert.ok(textAfterType.includes('带红字粉底')&&textAfterType.includes('重点内容'));
+
+  // 兜底保护：若任何方式整段选中 [sp.from, sp.to]，transactionFilter 自动收缩至内部可见文字
+  const clamped=await page.evaluate(()=>{
+    const ln=fixture.cm.state.doc.line(2),oTo=ln.from+ln.text.indexOf('>')+1,cFrom=ln.from+ln.text.lastIndexOf('</span>');
+    fixture.cm.dispatch({selection:{anchor:ln.from,head:ln.to}});
+    return {from:fixture.cm.state.selection.main.from,to:fixture.cm.state.selection.main.to,oTo,cFrom};
+  });
+  assert.equal(clamped.from,clamped.oTo);
+  assert.equal(clamped.to,clamped.cFrom);
 });

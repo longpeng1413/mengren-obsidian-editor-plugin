@@ -4,22 +4,16 @@
 
 | Module | Responsibility |
 | --- | --- |
-| `src/main.mjs` | 插件生命周期、命令/菜单、模态预览、设置校验、备份 |
-| `src/markdown.mjs` | 纯函数：保守行分类、格式化插空行、图片扫描/尺寸 token、表格边界与安全写回 |
-| `src/layout.mjs` | CM6 行装饰、跨窗口 CSS 变量、输入行可见性、Tab 知识行 postprocessor |
-| `src/image-resize.mjs` | 源码定位、Pointer Events、覆盖层、尺寸提交、并发保护；覆盖层上的「✏ 编辑」入口 |
-| `src/image-edit.mjs` | 图片编辑入口、能否编辑的判断、读图、确认后覆盖写回、固定宽高修正、另存副本 |
-| `src/image-edit-modal.mjs` | 编辑窗口（工具栏 / 弹出菜单 / 指针 / 写字 / 快捷键 / 撤销恢复）、确认框 |
-| `src/image-edit-core.mjs` | 纯函数：标注数据、镜像、裁剪框、箭头、文字框与命中、橡皮、是否改过、格式与像素上限 |
-| `src/image-edit-render.mjs` | Canvas 画标注与文字、整图渲染、按裁剪范围导出并编码 |
-| `src/blocks.mjs` | 纯函数：拖动移动块的块范围（标题整节 / 列表项含子项 / 正文段 / 图片行）、落点、移动后的文本与空行 |
-| `src/block-drag.mjs` | CM6 ViewPlugin：悬停把手、Pointer 拖动、落点线、自动滚动、单事务写入与折叠保持 |
-| `src/text-style.mjs` | Markdown 行内语义树、视觉属性读取/合并/规范化、快照与单事务提交 |
-| `src/text-style-view.mjs` | 从源码语义派生 LP HTML 组件的粗体/斜体/删除线显示，不写笔记 |
-| `src/speech-text.mjs` | 纯函数：Markdown → 朗读句子，每个字保留原文偏移；跳过属性区/代码/公式/注释/网址/嵌入，按句末标点和行切句，超长句在软停顿处切开 |
-| `src/speech.mjs` | 听书：系统朗读（Web Speech API）播放控制、编辑器高亮 StateField、阅读模式 CSS Highlight、播放条、朗读位置记录 |
-| `styles.css` | Live Preview / 语义阅读块 / PDF 样式和非打印控件 |
-| `tests/` | 纯算法与真实 CM6/Chromium 夹具回归 |
+| `src/main.mjs` | 插件生命周期、设置校验、表驱动设置面板、通用弹窗与命令/菜单注册 |
+| `src/doc-model.mjs` | 纯函数 + CM6 `docModelField` 增量缓存：行分类、间距计算、格式化、图片扫描与尺寸、块范围/落点/移动、`toggleBulletList` |
+| `src/layout.mjs` | CM6 可视区行装饰、`applyLayout` 跨窗口 CSS 变量、Tab 知识行与额外空行 postprocessor |
+| `src/text-style.mjs` | 零依赖单行行内扫描与样式读写、Live Preview `Decoration.replace` + `atomicRanges` 隐藏标签、边缘删空剥壳、wolai 浮动样式条（`requestMeasure`） |
+| `src/image-tools.mjs` | 图片定位、选中后 `Delete/Backspace/Enter/方向键/Mod+C/X` 零跳动交互、四角缩放、图片编辑文件读写（`modifyBinary` 覆盖不留备份） |
+| `src/image-editor.mjs` | 图片编辑纯函数、静态离屏层 `bakedLayer` + `requestAnimationFrame` 合帧渲染、编辑弹窗与确认框 |
+| `src/block-drag.mjs` | CM6 ViewPlugin：左列统一把手、基于 `view.state.doc` 引用缓存与可视区二分落点筛选的桌面/触屏块拖拽 |
+| `src/speech.mjs` | 切句纯函数（跳过单点及区间时间戳）、系统/百度双源听书播放条、编辑器与阅读模式高亮、进度记忆 |
+| `styles.css` | CSS Nesting 合并版 Live Preview / 语义阅读块 / PDF / 浮动条 / 编辑弹窗样式 |
+| `tests/` | 核心单测、文字样式单测、`fast-check` 属性测试（I1–I11）、真实 Chromium/CM6 回归与 40,800 行性能基准 |
 
 ## Formatting
 
@@ -43,7 +37,7 @@
 
 0.1.7 “涂色块”（围栏代码背景、引用竖线、Callout 盒子、表格框线、单独图片；之后加入 Tab 知识行灰底与分割线）外侧各留 `--tet-paint-gap` = 块留白 + 半份行距（按约 1em 的中文字形计算），使“涂色边 ↔ 文字字形”“涂色边 ↔ 涂色边”与正文字形之间的可见空白相同。该变量用 `@property` 注册为长度，在编辑/阅读根节点各解析一次，标题行引用时不随标题字号放大。LP：`paintedGaps()` 只认顶格代码块与引用，给它们旁边第一个普通空行加 `tet-paint-gap`（两侧都是时 `tet-paint-gap-2`），无空行直接相连时给贴着的非涂色行加 `tet-paint-above/below`（用 padding，不用 border，避免整像素取整）；表格 widget、图片行、块状嵌入图（`.cm-content > .internal-embed.image-embed`，如 Excalidraw）和分割线行（`.cm-line.hr`）自带该留白。Tab 知识行段由布局传入 `paintedGaps({tabRows})` 计为涂色，编辑模式把整段画成与阅读模式相同的代码背景块（首尾行圆角，隐藏缩进参考线）。阅读/PDF：PDF 导出在隐藏窗口里把每个顶层块包进无类名的 div（`.print > .markdown-preview-view > div`），没有 `el-*` 分区，因此规则按容器所含内容匹配 `:is(.markdown-preview-sizer, .print > .markdown-preview-view) > div:has(> …)`，两处共用。
 
-普通引用、嵌套列表、列表内已有空行的续段与独立缩进代码参与同一留白模型。阅读模式取消容器的重复 padding；列表/引用内部段落之间只留下等效 0.56em。0.1.4 移除 Enter keymap 和 paragraphEnter 设置，全部键盘编辑规则交由宿主，文档改变仅来自宿主原生编辑或明确执行的插件写入命令。
+普通引用、嵌套列表、列表内已有空行的续段与独立缩进代码参与同一留白模型。阅读模式取消容器的重复 padding；列表/引用内部段落之间只留下等效 0.56em。0.1.4 移除 Enter keymap 和 paragraphEnter 设置，常规文本编辑交由宿主；0.2.0 仅额外注册 `Ctrl/Cmd+Shift+8` 无序列表切换命令与图片选中态覆层键盘交互。
 
 编辑器焦点/选区变化时重新计算行装饰：光标或选区覆盖的结构空行获得 tet-input-gap，保留可见行高；其他 tet-gap/tet-quote-gap 才压缩到零。失焦/移走光标恢复紧凑显示；空文档保留可点击输入区域。装饰只改变视图，不派发内容编辑，不改阅读/PDF DOM，也不增加永久块留白。
 
@@ -78,15 +72,15 @@
 
 能编辑：库里的 png / jpg / webp。拒绝并说明原因：网络图片、gif、svg、bmp / avif / heic / tif、Excalidraw 绘图、找不到文件。手机上超过 16,777,216 像素拒绝（iOS 画布上限），电脑上超过约 5000 万像素只提示可能慢。
 
-## Text styles
+## Performance & Text Styles Architecture
 
-调色板打开前捕获文本/文件/选区，确认文本仍一致后提交。Marked Lexer 读取行内语义树，但不从 HTML 反向生成 Markdown：原 delimiters、链接目标和标题字节原样保留。视觉标签展平为属性，选区内只修改目标属性，输出统一 owned span；相邻相同属性合并、空属性解包。混合语义保留多个兄弟 span，受保护语法不插入标签。详细流程和边界见 [TEXT-STYLES.md](TEXT-STYLES.md)。
-
-Live Preview 将 inline HTML 渲染为独立组件，不能仅凭 span 外层 `**` 期待继承粗体。新增 ViewPlugin 通过 posAtDOM 映射源位置，派生临时语义类；MutationObserver 处理异步 widget 重建，requestMeasure 分离读写。语义改变或停用时清理派生类，持久化 CSS 只含视觉属性。Reading/PDF 不需要此补偿。
+- **零运行时第三方依赖**：移除了运行时 `marked` 依赖，以零回溯单行行内扫描器替代；`docModelField`（CM6 `StateField`）仅在 `tr.docChanged` 时按受影响区间增量更新行分类缓存，光标移动与视口滚动分类开销为 0。
+- **Live Preview 零源码外露文字样式**：通过 `Decoration.replace({})` + `EditorView.atomicRanges` 隐藏 `<span data-mengren-style="1" ...>` 与 `</span>` 标签外壳，并用 `Decoration.mark` 直接渲染颜色/背景/下划线，天然继承外层粗体/斜体/删除线；`edgeDelete` 按键拦截与 `transactionFilter` 在删空最后字符时自动清除空标签外壳；浮动样式条通过 `view.requestMeasure` 读写分离定位，绝不在 `update` 中同步读布局。
+- **Canvas 离屏烘焙**：图片编辑弹窗将已完成笔画烘焙至 `bakedLayer` 并以 `requestAnimationFrame` 合帧叠加当前笔画，避免大图拖动时重放全部历史路径。
 
 ## Block drag
 
-`blocks.mjs` 复用 `classify()` 的保守分类，只在源码行上计算：`blockAt` 给出把手所属块（标题到下一个同级或更高级标题；列表项按缩进列数含子树与惰性续行；正文为相邻的正文行；图片单行；顶格的围栏代码、引用 / Callout、表格整块，缩进的归列表项；连续的缩进代码 / Tab 知识行整段；顶格正文后紧跟的缩进行和列表（顶格的也算，可隔空行）算它的子块），`dropTargets` 列出落点（和 wolai 一样任何块都可落在任意两个顶层块之间，标题整节也是；列表项另外可落在任一列表项前或其子树后并带该项的缩进前缀），`moveBlock` 产生新文本：先移除块并把留下的两个分隔空行并成一个，再按落点补空行，列表项按目标前缀改写缩进。都是纯函数，核心测试覆盖。
+`doc-model.mjs` 复用 `classify()` 的保守分类，只在源码行上计算：`blockAt` 给出把手所属块（标题到下一个同级或更高级标题；列表项按缩进列数含子树与惰性续行；正文为相邻的正文行；图片单行；顶格的围栏代码、引用 / Callout、表格整块，缩进的归列表项；连续的缩进代码 / Tab 知识行整段；顶格正文后紧跟的缩进行和列表（顶格的也算，可隔空行）算它的子块），`dropTargets` 列出落点（和 wolai 一样任何块都可落在任意两个顶层块之间，标题整节也是；列表项另外可落在任一列表项前或其子树后并带该项的缩进前缀），`moveBlock` 产生新文本：先移除块并把留下的两个分隔空行并成一个，再按落点补空行，列表项按目标前缀改写缩进。都是纯函数，核心测试覆盖。
 
 `block-drag.mjs` 是独立 ViewPlugin：鼠标在编辑器里移动时按高度（`lineBlockAtHeight`，折叠的标题和图片组件都算一行）找块，把手放在 `.cm-editor` 内、块首行的高度上；横向所有块同一列（正文起点左边 48px，让开 Obsidian 的折叠箭头），不随缩进和种类变化。单击把手（没移动）在块首行派发 contextmenu 打开 Obsidian 的菜单（图片取 img），和 wolai 单击把手出块菜单一致。按下把手后 pointer capture，移动超过 4px 显示整块卡片挂在鼠标下方，原位置变淡，只在编辑器可见区域（滚动区 ∩ 可视窗口）里按落点的行顶和缩进 x 选最近的一个（都不在屏幕上时不选，松手即取消），画落点线和被拖块的浅底；靠近滚动区上下边缘逐帧滚动。松手时原文未变才写：取前后公共部分，只替换中间一段，一次事务一次撤销，并在新位置短暂高亮；原来折叠的标题用 `@codemirror/language` 的 `foldEffect` 重新折叠（Obsidian 提供该模块，构建时 external）。折叠区里看不见的落点不参与选择。鼠标走 pointer 事件（pointerType mouse）。触屏走 touch 事件：touchstart 记下块并计时 300ms（默认编辑器有焦点也一样，设置 `touchSelectWhileTyping` 打开时有焦点则交给系统选字），期间移动超过 10px 视为滚动放弃；到时浮起（`begin` 同鼠标，另用 `MarkdownRenderer.render` 把这一块重新排成悬浮卡片——不克隆编辑器行，它们离开编辑器就失去排版——卡片底边固定在指尖上方以免挡住落点线），浮起时把 contentDOM 的 contenteditable 暂设为 false 并清选区（取消 / 放下时恢复原值），之后 touchmove（非 passive）preventDefault 阻止滚动，捕获阶段拦下 contextmenu / selectstart 防止长按选字和菜单；touchend preventDefault 不产生点击，放下后不 focus（不弹键盘）；浮起后没拖过（离起点 ≤10px）就松手则不移动，取消后在按下的元素上派发 contextmenu，交给 Obsidian 打开平常的长按菜单（图片菜单等）。编辑器有焦点（在打字）时长按交给系统选字。只读编辑器不显示把手。
 

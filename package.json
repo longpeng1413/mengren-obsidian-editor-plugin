@@ -1,6 +1,6 @@
 {
   "name": "trader-editor-tools",
-  "version": "0.1.27",
+  "version": "0.2.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -11,19 +11,21 @@
   "scripts": {
     "build": "node scripts/build.cjs",
     "deploy:local": "node scripts/deploy-local.cjs",
-    "test": "node --test tests/core.test.cjs tests/text-style.test.cjs tests/browser.test.cjs",
-    "test:core": "node --test tests/core.test.cjs tests/text-style.test.cjs",
-    "test:browser": "node --test tests/browser.test.cjs"
+    "test": "node --test tests/core.test.cjs tests/text-style.test.cjs tests/properties.test.cjs tests/browser.test.cjs",
+    "test:core": "node --test tests/core.test.cjs tests/text-style.test.cjs tests/properties.test.cjs",
+    "test:browser": "node --test tests/browser.test.cjs",
+    "bench": "node tests/benchmark.cjs"
   },
   "dependencies": {
     "@codemirror/state": "6.5.2",
-    "@codemirror/view": "6.38.6",
-    "marked": "15.0.12"
+    "@codemirror/view": "6.38.6"
   },
   "devDependencies": {
     "@codemirror/commands": "6.10.1",
     "@codemirror/language": "6.12.4",
     "esbuild": "0.25.11",
+    "fast-check": "^3.23.2",
+    "marked": "15.0.12",
     "playwright": "1.56.1"
   }
 }
