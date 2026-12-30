@@ -1,7 +1,10 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {classify,blankSpacing,paintedGaps,formatNote,scanImages,imageDimensions,resizedToken,sameDocumentPatch,splitPipes,dragSize,tableCellRange,toggleBulletList}=require('../src/doc-model.mjs');
-const {stylePatch}=require('../src/text-style.mjs');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {classify,blankSpacing,paintedGaps,formatNote,scanImages,imageDimensions,resizedToken,sameDocumentPatch,splitPipes,dragSize,tableCellRange,toggleBulletList,toggleOrderedList,docModelField,isPlainProseLine,isHardBreakLine,smartParagraphEnterEdit,smartParagraphBackspaceEdit,TASK_PREFIX_RE,BULLET_PREFIX_RE,ORDERED_PREFIX_RE,HEADING_PREFIX_RE,parseLineStructure}=require('../src/doc-model.mjs');
+const {stylePatch,collectLineSpans}=require('../src/text-style.mjs');
 const {
   TEXT_LH, WIDTHS, SIZES, COLORS, SHAPES, DEFAULT_PREFS, MIN_CROP,
   clamp, fullCrop, cropOrNull, markFactor, strokePx, erasePx, textPx,
@@ -47,8 +50,8 @@ test('painted code, quote and Callout edges restore half the visible prose gap o
   assert.deepEqual([...blankSpacing(classify(extra)).rows],[4]);
   // Without a blank line, the unpainted line touching the paint gets the space.
   assert.deepEqual(gaps('正文\n```\n代码\n```\n## 标题\n> 引用\n\n正文'),{blanks:[[6,1]],above:[4],below:[0,4]});
-  // Lazy quote prose belongs to the quote; tables touching paint keep their own padding.
-  assert.deepEqual(gaps('> 引用\n懒续行\n\n正文').blanks,[[2,1]]);
+  assert.deepEqual(gaps('> 引用\n懒续行\n\n正文'),{blanks:[],above:[1],below:[]});
+  assert.deepEqual((()=>{const g=paintedGaps(classify('> 引用\n懒续行\n\n正文'),{strictQuotePrefix:false});return {blanks:[...g.blanks],above:[...g.above],below:[...g.below]};})(),{blanks:[[2,1]],above:[],below:[]});
   assert.deepEqual(gaps('```\n代码\n```\n'+table),{blanks:[],above:[],below:[]});
   // Indented quotes and code inside lists keep list spacing, as in Reading/PDF.
   assert.deepEqual(gaps('- 列表\n  ```\n  代码\n  ```\n\n  > 引用\n\n正文'),{blanks:[],above:[],below:[]});
@@ -663,4 +666,433 @@ test('Bug #8: resizedToken keeps pure numeric alt clean without leading pipe',()
   const out=resizedToken(tok,500);
   assert.equal(out,'![500](a.png)');
   assert.deepEqual(imageDimensions(scanImages(out)[0]),{width:500,height:null});
+});
+
+test('0.2.1 B2: inline HTML lines classify as prose & multiline inline stays draggable without opaque pollution',()=>{
+  const inlineLines=[
+    '<span data-mengren-style="1" style="color: #d64545;">红字段落</span>',
+    '<mark style="background-color: #ffe1bd;">高亮段落</mark>',
+    '<u>下划线段落</u>',
+    '<b>粗体</b> 普通尾',
+    '<https://example.com> 链接正文',
+    '<100 阈值说明',
+  ];
+  for(const line of inlineLines){
+    const c=classify(line);
+    assert.equal(c.kinds[0],'prose',line);
+    assert.equal(c.opaque[0],false,line);
+    assert.deepEqual(blockAt(line,0),{kind:'paragraph',from:0,to:0},line);
+  }
+  const formatted=formatNote('<span data-mengren-style="1" style="color: #d64545;">红字段</span>\n普通段');
+  assert.equal(formatted.text,'<span data-mengren-style="1" style="color: #d64545;">红字段</span>\n\n普通段');
+
+  const multiSpan='<span style="color: #d64545;">第一行\n第二行</span>\n\n下一段';
+  const cm=classify(multiSpan);
+  assert.deepEqual(cm.kinds.slice(0,2),['protected','protected']);
+  assert.deepEqual(cm.opaque.slice(0,2),[false,false]);
+  assert.equal(formatNote(multiSpan).text,multiSpan);
+  assert.deepEqual(blockAt(multiSpan,0),{kind:'paragraph',from:0,to:1});
+  assert.equal(moveBlock(multiSpan,blockAt(multiSpan,0),{line:4}).text,'下一段\n\n<span style="color: #d64545;">第一行\n第二行</span>');
+
+  for(const blk of ['<div>块</div>','<article>文</article>','</section>','<!-- 注释 -->','[id]: https://a.com','$$','---']){
+    const cb=classify(blk);
+    assert.equal(cb.kinds[0],'protected',blk);
+    assert.equal(blockAt(blk,0),null,blk);
+  }
+});
+
+test('0.2.1 A1: toggleOrderedList handles flat, nested stack, mixed, empty, barriers, fullwidth space and atomic changes',()=>{
+  const flat='  第一行\r\n  第二行\r\n  第三行';
+  const o1=toggleOrderedList(flat,0,flat.length);
+  assert.equal(o1.text,'  1. 第一行\r\n  2. 第二行\r\n  3. 第三行');
+  assert.equal(o1.changes.every(c=>c.to===c.from),true);
+  const o2=toggleOrderedList(o1.text,o1.selectFrom,o1.selectTo);
+  assert.equal(o2.text,flat);
+
+  const nested=['父一','  子一','  子二','父二','\t甲','\t乙'].join('\n');
+  const n1=toggleOrderedList(nested,0,nested.length);
+  assert.equal(n1.text,['1. 父一','  1. 子一','  2. 子二','2. 父二','\t1. 甲','\t2. 乙'].join('\n'));
+  assert.equal(toggleOrderedList(n1.text,n1.selectFrom,n1.selectTo).text,nested);
+
+  const empty=toggleOrderedList('',0,0);
+  assert.equal(empty.text,'1. ');
+  assert.deepEqual([empty.selectFrom,empty.selectTo],[3,3]);
+  const indEmpty=toggleOrderedList('  ',0,0);
+  assert.equal(indEmpty.text,'  1. ');
+  assert.deepEqual([indEmpty.selectFrom,indEmpty.selectTo],[5,5]);
+
+  const mixed='1. 已有\n普通行\n2) 旧标点\n- 无序项';
+  const m1=toggleOrderedList(mixed,0,mixed.length);
+  assert.equal(m1.text,'1. 已有\n2. 普通行\n3. 旧标点\n4. 无序项');
+  assert.equal(m1.changes.length,3);
+
+  const fullwidth='1.\u3000全角空格不误吞';
+  assert.equal(toggleOrderedList(fullwidth,0,fullwidth.length).text,'1. 1.\u3000全角空格不误吞');
+
+  const withBarrier=['---\ntitle: t\n---','甲','```js','const x=1;','```','乙','丙'].join('\n');
+  assert.equal(toggleOrderedList(withBarrier,0,withBarrier.length).text,['---\ntitle: t\n---','1. 甲','```js','const x=1;','```','1. 乙','2. 丙'].join('\n'));
+
+  const withIndentedFence=['甲','  ```js','  const x=1;','  ```','乙'].join('\n');
+  assert.equal(toggleOrderedList(withIndentedFence,0,withIndentedFence.length).text,['1. 甲','  ```js','  const x=1;','  ```','2. 乙'].join('\n'));
+
+  const bullets='  - A\n  - B';
+  const toOrd=toggleOrderedList(bullets,0,bullets.length);
+  assert.equal(toOrd.text,'  1. A\n  2. B');
+  assert.equal(toggleBulletList(toOrd.text,0,toOrd.text.length).text,bullets);
+});
+
+test('0.2.1 C: isPlainProseLine, smartParagraphEnterEdit and smartParagraphBackspaceEdit cover all boundaries',async()=>{
+  const {EditorState}=await import('@codemirror/state');
+  const mk=doc=>{const s=EditorState.create({doc,extensions:[docModelField]});return {doc:s.doc,m:s.field(docModelField)};};
+
+  const sample=['---','k: v','---','普通正文','<span data-mengren-style="1" style="color: #d64545;">红字正文</span>','# 标题','- 列表','  列表续行','> 引用','```js','code','```','\tTab知识行','    缩进代码','| a | b |','| --- | --- |','| 1 | 2 |','![[图.png]]','<div>html</div>','---','','<span style="color: #d64545;">跨行','红字</span>'].join('\n');
+  const st=mk(sample);
+  assert.equal(isPlainProseLine(st.m,3),true);
+  assert.equal(isPlainProseLine(st.m,4),true);
+  for(const idx of [0,1,2,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22]) assert.equal(isPlainProseLine(st.m,idx),false,`idx=${idx}: ${st.m.textAt(idx)}`);
+
+  const p1=mk('第一段');
+  assert.deepEqual(smartParagraphEnterEdit(p1.doc,p1.m,3,3,collectLineSpans),{from:3,to:3,insert:'\n\n',anchor:5});
+  assert.deepEqual(smartParagraphEnterEdit(p1.doc,p1.m,1,1,collectLineSpans),{from:1,to:1,insert:'\n\n',anchor:3});
+  assert.equal(smartParagraphEnterEdit(p1.doc,p1.m,0,0,collectLineSpans),null);
+
+  const hard1=mk('第一行  '), hard2=mk('第一行\\');
+  assert.equal(smartParagraphEnterEdit(hard1.doc,hard1.m,5,5,collectLineSpans),null);
+  assert.equal(smartParagraphEnterEdit(hard2.doc,hard2.m,4,4,collectLineSpans),null);
+
+  const multi=mk('第一行\n第二行');
+  assert.equal(smartParagraphEnterEdit(multi.doc,multi.m,1,5,collectLineSpans),null);
+
+  const spText='<span data-mengren-style="1" style="color: #d64545;">重点</span>';
+  const sp=mk(spText);
+  const openTo=spText.indexOf('重点'), closeFrom=spText.indexOf('</span>');
+  assert.equal(smartParagraphEnterEdit(sp.doc,sp.m,openTo,openTo,collectLineSpans),null);
+  assert.equal(smartParagraphEnterEdit(sp.doc,sp.m,openTo+1,openTo+1,collectLineSpans),null);
+  assert.deepEqual(smartParagraphEnterEdit(sp.doc,sp.m,closeFrom,closeFrom,collectLineSpans),{from:spText.length,to:spText.length,insert:'\n\n',anchor:spText.length+2});
+  assert.deepEqual(smartParagraphEnterEdit(sp.doc,sp.m,spText.length,spText.length,collectLineSpans),{from:spText.length,to:spText.length,insert:'\n\n',anchor:spText.length+2});
+
+  const midSpText='前<span data-mengren-style="1" style="color: #d64545;">中</span>后';
+  const midSp=mk(midSpText);
+  const mOpen=midSpText.indexOf('<span'), mCloseEnd=midSpText.indexOf('</span>')+7;
+  assert.equal(smartParagraphEnterEdit(midSp.doc,midSp.m,0,mOpen+5,collectLineSpans),null);
+  assert.deepEqual(smartParagraphEnterEdit(midSp.doc,midSp.m,mOpen,mCloseEnd,collectLineSpans),{from:mOpen,to:mCloseEnd,insert:'\n\n',anchor:mOpen+2});
+
+  const bsA=mk('第一段\n\n');
+  assert.deepEqual(smartParagraphBackspaceEdit(bsA.doc,bsA.m,5,5),{from:3,to:5,insert:'',anchor:3});
+  const bsA2=mk('第一段\n\n\n\n第二段');
+  assert.deepEqual(smartParagraphBackspaceEdit(bsA2.doc,bsA2.m,5,5),{from:3,to:5,insert:'',anchor:3});
+  const bsB=mk('第一段\n\n第二段');
+  assert.deepEqual(smartParagraphBackspaceEdit(bsB.doc,bsB.m,5,5),{from:3,to:5,insert:'',anchor:3});
+
+  for(const [doc,pos,label] of [
+    ['第一段\n\n\n第二段',5,'guard extra blank before prose'],
+    ['第一段\n\n\n',6,'guard multi blanks'],
+    ['# 标题\n\n正文',6,'guard heading above'],
+    ['- 列表\n\n正文',6,'guard list above'],
+    ['第一段\n\n- 列表',5,'guard list current'],
+    ['第一段\n\n## 标题',5,'guard heading current'],
+    ['第一段\n \n第二段',6,'guard non-empty blank line'],
+    ['第一段\n\n第二段',6,'guard non-line-start'],
+  ]){
+    const x=mk(doc);
+    assert.equal(smartParagraphBackspaceEdit(x.doc,x.m,pos,pos),null,label);
+  }
+  assert.equal(smartParagraphBackspaceEdit(bsB.doc,bsB.m,5,6),null);
+});
+
+test('0.2.2: prefix SSOT parseLineStructure & toggleList task/heading compatibility',()=>{
+  assert.ok(TASK_PREFIX_RE instanceof RegExp);
+  assert.ok(BULLET_PREFIX_RE instanceof RegExp);
+  assert.ok(ORDERED_PREFIX_RE instanceof RegExp);
+  assert.ok(HEADING_PREFIX_RE instanceof RegExp);
+  assert.equal(typeof parseLineStructure,'function');
+
+  assert.equal(parseLineStructure('  - [ ] 任务').kind,'task');
+  assert.equal(parseLineStructure('- [x] 已完成').content,'已完成');
+  assert.equal(parseLineStructure('> ## 引用标题').kind,'heading');
+  assert.equal(parseLineStructure('> ## 引用标题').headingLevel,2);
+  assert.equal(parseLineStructure('> ## 引用标题').quote,'> ');
+  assert.equal(parseLineStructure('-\u3000全角不误认').kind,'prose');
+  assert.equal(parseLineStructure('1.\u3000全角不误认').kind,'prose');
+
+  assert.equal(toggleBulletList('- [ ] 待办任务',0,8).text,'- 待办任务');
+  assert.equal(toggleBulletList('  - [x] 子任务',0,10).text,'  - 子任务');
+  assert.equal(toggleOrderedList('- [ ] 待办一\n- [x] 待办二',0,16).text,'1. 待办一\n2. 待办二');
+  assert.equal(toggleBulletList('## 标题正文',0,7).text,'- 标题正文');
+  assert.equal(toggleOrderedList('### 标题甲\n## 标题乙',0,14).text,'1. 标题甲\n2. 标题乙');
+});
+
+test('0.2.2: EDIT_COMMANDS declares all 17 conflict-free wolai commands',()=>{
+  const {EDIT_COMMANDS}=require('../src/edit-commands.mjs');
+  assert.equal(EDIT_COMMANDS.length,17);
+  const expected=[
+    ['toggle-paragraph','Mod+Alt+0'],
+    ['toggle-heading-1','Mod+Alt+1'],['toggle-heading-2','Mod+Alt+2'],['toggle-heading-3','Mod+Alt+3'],
+    ['toggle-heading-4','Mod+Alt+4'],['toggle-heading-5','Mod+Alt+5'],['toggle-heading-6','Mod+Alt+6'],
+    ['toggle-bullet-list','Mod+Shift+8'],['toggle-ordered-list','Mod+Shift+7'],['toggle-task-list','Mod+Shift+9'],
+    ['toggle-quote','Mod+Shift+.'],['insert-callout','Mod+Alt+Q'],['toggle-code-block','Mod+Alt+C'],
+    ['insert-hr','Mod+Alt+-'],['insert-table','Mod+Alt+T'],
+    ['toggle-inline-code','Mod+Alt+`'],['toggle-strikethrough','Mod+Shift+X'],
+  ];
+  const seenHotkeys=new Set();
+  for(const [id,hk] of expected){
+    const cmd=EDIT_COMMANDS.find(c=>c.id===id);
+    assert.ok(cmd,`missing command ${id}`);
+    assert.equal(typeof cmd.name,'string');
+    assert.equal(typeof cmd.run,'function');
+    const sig=cmd.hotkeys[0].modifiers.join('+')+'+'+cmd.hotkeys[0].key;
+    assert.equal(sig,hk,id);
+    assert.equal(seenHotkeys.has(sig),false,`duplicate hotkey ${sig}`);
+    seenHotkeys.add(sig);
+  }
+});
+
+test('0.2.2: block commands (paragraph, heading, task, quote, callout, code, hr, table) cover all edge cases',()=>{
+  const {
+    toggleParagraph,toggleHeading,toggleTaskList,toggleQuote,
+    insertCallout,toggleCodeBlock,insertHorizontalRule,insertTable,
+  }=require('../src/edit-commands.mjs');
+
+  assert.equal(toggleParagraph('## 标题\n- [ ] 任务\n- 无序\n1. 有序\n> ## 引用标题',0,35).text,'标题\n任务\n无序\n有序\n引用标题');
+  assert.equal(toggleParagraph('---\nk: v\n---\n```\n## code\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |\n> [!note]\n> 正文',0,99).text,'---\nk: v\n---\n```\n## code\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |\n> [!note]\n正文');
+
+  const h2=toggleHeading('正文',0,2,2);
+  assert.equal(h2.text,'## 正文');
+  assert.equal(toggleHeading(h2.text,h2.selectFrom,h2.selectTo,2).text,'正文');
+  assert.equal(toggleHeading('## 正文',0,5,3).text,'### 正文');
+  assert.equal(toggleHeading('> 正文',0,4,2).text,'> ## 正文');
+  assert.equal(toggleHeading('> ## 正文',0,7,2).text,'> 正文');
+  assert.equal(toggleHeading('- [ ] 任务\n1. 有序',0,14,1).text,'# 任务\n# 有序');
+  const hEmpty=toggleHeading('',0,0,4);
+  assert.equal(hEmpty.text,'#### ');
+  assert.deepEqual([hEmpty.selectFrom,hEmpty.selectTo],[5,5]);
+  assert.equal(toggleHeading('> [!note] 标题',0,12,2).text,'> [!note] 标题');
+
+  const tk1=toggleTaskList('  第一项\n  第二项',0,12);
+  assert.equal(tk1.text,'  - [ ] 第一项\n  - [ ] 第二项');
+  assert.equal(toggleTaskList(tk1.text,tk1.selectFrom,tk1.selectTo).text,'  第一项\n  第二项');
+  assert.equal(toggleTaskList('- [x] 已完\n- [X] 也完',0,16).text,'已完\n也完');
+  assert.equal(toggleTaskList('## 标题\n- 无序\n1. 有序',0,17).text,'- [ ] 标题\n- [ ] 无序\n- [ ] 有序');
+  const tkEmpty=toggleTaskList('',0,0);
+  assert.equal(tkEmpty.text,'- [ ] ');
+  assert.deepEqual([tkEmpty.selectFrom,tkEmpty.selectTo],[6,6]);
+
+  const qSrc='第一段\n\n第二段';
+  const q1=toggleQuote(qSrc,0,qSrc.length);
+  assert.equal(q1.text,'> 第一段\n>\n> 第二段');
+  assert.equal(toggleQuote(q1.text,q1.selectFrom,q1.selectTo).text,qSrc);
+  const qEmpty=toggleQuote('',0,0);
+  assert.equal(qEmpty.text,'> ');
+  assert.deepEqual([qEmpty.selectFrom,qEmpty.selectTo],[2,2]);
+
+  const cEmpty=insertCallout('',0,0);
+  assert.equal(cEmpty.text,'> [!note]\n> ');
+  assert.deepEqual([cEmpty.selectFrom,cEmpty.selectTo],[12,12]);
+  assert.equal(insertCallout(cEmpty.text,cEmpty.selectFrom,cEmpty.selectTo).text,'');
+  const cWrap=insertCallout('第一行\n\n第二行',0,8);
+  assert.equal(cWrap.text,'> [!note]\n> 第一行\n>\n> 第二行');
+  assert.equal(insertCallout(cWrap.text,cWrap.selectFrom,cWrap.selectTo).text,'第一行\n\n第二行');
+
+  const cbEmpty=toggleCodeBlock('',0,0);
+  assert.equal(cbEmpty.text,'```\n\n```');
+  assert.deepEqual([cbEmpty.selectFrom,cbEmpty.selectTo],[4,4]);
+  assert.equal(toggleCodeBlock(cbEmpty.text,cbEmpty.selectFrom,cbEmpty.selectTo).text,'');
+  const cbNested=toggleCodeBlock('```js\nconst a = 1;\n```',0,22);
+  assert.equal(cbNested.text,'const a = 1;');
+  const cbTicks=toggleCodeBlock('说明 ``` 内含反引号',0,14);
+  assert.equal(cbTicks.text,'````\n说明 ``` 内含反引号\n````');
+  assert.equal(toggleCodeBlock(cbTicks.text,cbTicks.selectFrom,cbTicks.selectTo).text,'说明 ``` 内含反引号');
+  assert.equal(toggleCodeBlock('```js\n未闭合代码',8,8).text,'```js\n未闭合代码');
+  assert.equal(toggleCodeBlock('前文\n代码行\n后文',3,6).text,'前文\n\n```\n代码行\n```\n\n后文');
+
+  const hrAfterProse=insertHorizontalRule('第一段\n第二段',2,2);
+  assert.equal(hrAfterProse.text,'第一段\n\n---\n\n第二段');
+  const hrOnBlank=insertHorizontalRule('第一段\n\n第二段',4,4);
+  assert.equal(hrOnBlank.text,'第一段\n\n---\n\n第二段');
+  const hrEnd=insertHorizontalRule('正文',2,2);
+  assert.equal(hrEnd.text,'正文\n\n---\n\n');
+  assert.equal(classify(hrAfterProse.text).kinds[0],'prose');
+  assert.equal(insertHorizontalRule('| a | b |\n| --- | --- |\n| 1 | 2 |',2,2).text,'| a | b |\n| --- | --- |\n| 1 | 2 |');
+
+  const tb=insertTable('',0,0);
+  assert.equal(tb.text,'| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |');
+  assert.equal(tb.text.slice(tb.selectFrom,tb.selectTo),'列1');
+  const tbProse=insertTable('前文\n后文',2,2);
+  assert.equal(tbProse.text,'前文\n\n| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n\n后文');
+  assert.equal(tbProse.text.slice(tbProse.selectFrom,tbProse.selectTo),'列1');
+});
+
+test('0.2.2: inline commands (inline code & strikethrough) protect spans, tables, YAML & empty pairs',()=>{
+  const {toggleInlineCode,toggleStrikethrough}=require('../src/edit-commands.mjs');
+
+  const icEmpty=toggleInlineCode('甲乙',1,1);
+  assert.equal(icEmpty.text,'甲``乙');
+  assert.deepEqual([icEmpty.selectFrom,icEmpty.selectTo],[2,2]);
+  assert.equal(toggleInlineCode(icEmpty.text,icEmpty.selectFrom,icEmpty.selectTo).text,'甲乙');
+
+  const stEmpty=toggleStrikethrough('甲乙',1,1);
+  assert.equal(stEmpty.text,'甲~~~~乙');
+  assert.deepEqual([stEmpty.selectFrom,stEmpty.selectTo],[3,3]);
+  assert.equal(toggleStrikethrough(stEmpty.text,stEmpty.selectFrom,stEmpty.selectTo).text,'甲乙');
+
+  const icTick=toggleInlineCode('a`b',0,3);
+  assert.equal(icTick.text,'``a`b``');
+  assert.equal(toggleInlineCode(icTick.text,icTick.selectFrom,icTick.selectTo).text,'a`b');
+
+  const spanLine='前<span data-mengren-style="1" style="color: #d64545;">重点</span>后';
+  const spFrom=spanLine.indexOf('<span'), spTo=spanLine.indexOf('</span>')+7;
+  assert.equal(toggleInlineCode(spanLine,spFrom+5,spFrom+5).text,spanLine);
+  const icSpan=toggleInlineCode(spanLine,spFrom,spTo);
+  assert.equal(icSpan.text,'前<span data-mengren-style="1" style="color: #d64545;">`重点`</span>后');
+  assert.equal(toggleInlineCode(icSpan.text,icSpan.selectFrom,icSpan.selectTo).text,spanLine);
+
+  const icCross=toggleInlineCode(spanLine,0,spanLine.indexOf('点'));
+  assert.equal(icCross.text,'`前`<span data-mengren-style="1" style="color: #d64545;">`重`点</span>后');
+
+  const stWhole=toggleStrikethrough(spanLine,spFrom,spTo);
+  assert.equal(stWhole.text,'前~~<span data-mengren-style="1" style="color: #d64545;">重点</span>~~后');
+  assert.equal(toggleStrikethrough(stWhole.text,stWhole.selectFrom,stWhole.selectTo).text,spanLine);
+
+  const stHalf=toggleStrikethrough(spanLine,0,spanLine.indexOf('点'));
+  assert.equal(stHalf.text,'~~前~~<span data-mengren-style="1" style="color: #d64545;">~~重~~点</span>后');
+
+  const multi='## 标题\n- [ ] 待办\n> 引用';
+  const stMulti=toggleStrikethrough(multi,0,multi.length);
+  assert.equal(stMulti.text,'## ~~标题~~\n- [ ] ~~待办~~\n> ~~引用~~');
+  assert.equal(toggleStrikethrough(stMulti.text,0,stMulti.text.length).text,multi);
+
+  const tbl='| 甲 | 乙 |\n| --- | --- |\n| 丙 | 丁 |';
+  const stTbl=toggleStrikethrough(tbl,0,tbl.length);
+  assert.equal(stTbl.text,'| ~~甲~~ | ~~乙~~ |\n| --- | --- |\n| ~~丙~~ | ~~丁~~ |');
+  assert.equal(toggleStrikethrough(stTbl.text,0,stTbl.text.length).text,tbl);
+});
+
+test('0.2.2: batch-format-vaults filters safely, dry-runs with zero writes, backs up, verifies and rolls back',()=>{
+  const {collectVaultMarkdownFiles,batchFormatVault,rollbackBackup}=require('../scripts/batch-format-vaults.cjs');
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tet-batch-'));
+  try {
+    fs.mkdirSync(path.join(tmp,'.obsidian','plugins','trader-editor-tools'),{recursive:true});
+    fs.mkdirSync(path.join(tmp,'.stversions'),{recursive:true});
+    fs.mkdirSync(path.join(tmp,'notes'),{recursive:true});
+    fs.writeFileSync(path.join(tmp,'.obsidian','plugins','trader-editor-tools','data.json'),JSON.stringify({splitProseLines:true,looseLists:true,splitIndentedListParagraphs:true}));
+    fs.writeFileSync(path.join(tmp,'.stversions','old.md'),'甲\n乙');
+    fs.writeFileSync(path.join(tmp,'notes','drawing.excalidraw.md'),'甲\n乙');
+    fs.writeFileSync(path.join(tmp,'notes','conflict.sync-conflict-20260101.md'),'甲\n乙');
+    fs.writeFileSync(path.join(tmp,'notes','excal-head.md'),'---\nexcalidraw-plugin: parsed\n---\n甲\n乙');
+    fs.writeFileSync(path.join(tmp,'notes','binary.md'),Buffer.from([0x61,0x00,0x62]));
+    fs.writeFileSync(path.join(tmp,'notes','badutf8.md'),Buffer.from([0xff,0xfe,0x61]));
+    const goodPath=path.join(tmp,'notes','good.md');
+    const goodSrc='\uFEFF第一行\r\n第二行\r\n- 甲\r\n- 乙\r\n';
+    fs.writeFileSync(goodPath,goodSrc,'utf8');
+
+    const scan=collectVaultMarkdownFiles(tmp);
+    assert.deepEqual(scan.files.map(f=>f.relPath),['notes/good.md']);
+    assert.ok(scan.skipped.length>=4);
+
+    const dry=batchFormatVault(tmp,{apply:false,formatNote});
+    assert.equal(dry.changed,1);
+    assert.equal(dry.backupDir,null);
+    assert.equal(fs.readFileSync(goodPath,'utf8'),goodSrc);
+
+    const applied=batchFormatVault(tmp,{apply:true,formatNote});
+    assert.equal(applied.changed,1);
+    assert.ok(applied.backupDir && fs.existsSync(path.join(applied.backupDir,'_manifest.json')));
+    const afterText=fs.readFileSync(goodPath,'utf8');
+    assert.equal(afterText,'\uFEFF第一行\r\n\r\n第二行\r\n\r\n- 甲\r\n\r\n- 乙\r\n');
+
+    const again=batchFormatVault(tmp,{apply:true,formatNote});
+    assert.equal(again.changed,0);
+
+    const rb=rollbackBackup(applied.backupDir);
+    assert.equal(rb.restored,1);
+    assert.equal(fs.readFileSync(goodPath,'utf8'),goodSrc);
+  } finally {
+    fs.rmSync(tmp,{recursive:true,force:true});
+  }
+});
+
+test('0.2.2 rev2: isHardBreakLine ignores marker-only lines while matching real trailing hard breaks',()=>{
+  assert.equal(typeof isHardBreakLine,'function');
+  assert.equal(isHardBreakLine('\t-  '),false);
+  assert.equal(isHardBreakLine('-  '),false);
+  assert.equal(isHardBreakLine('1.  '),false);
+  assert.equal(isHardBreakLine('>  '),false);
+  assert.equal(isHardBreakLine('> >  '),false);
+  assert.equal(isHardBreakLine('> -  '),false);
+  assert.equal(isHardBreakLine('   '),false);
+  assert.equal(isHardBreakLine('文本  '),true);
+  assert.equal(isHardBreakLine('文本\\'),true);
+  assert.equal(isHardBreakLine('> 文本  '),true);
+  assert.equal(isHardBreakLine('- 项目  '),true);
+  assert.equal(isHardBreakLine('\t- 项目\\'),true);
+});
+
+test('0.2.2 rev2: paintedGaps strictQuotePrefix separates lazy quote prose from quote paint bar',()=>{
+  const src='> 引用一\n> 引用二\n紧贴正文一\n紧贴正文二\n\n普通正文';
+  const strict=paintedGaps(classify(src));
+  assert.deepEqual([...strict.blanks],[]);
+  assert.deepEqual([...strict.above],[2]);
+  assert.deepEqual([...strict.below],[]);
+  const relaxed=paintedGaps(classify(src),{strictQuotePrefix:false});
+  assert.deepEqual([...relaxed.blanks],[[4,1]]);
+  assert.deepEqual([...relaxed.above],[]);
+  assert.deepEqual([...relaxed.below],[]);
+  const hrFirst=classify('---\n`code1`\n\n正文');
+  assert.equal(hrFirst.yamlEnd,-1);
+  assert.deepEqual(hrFirst.yaml,[false,false,false,false]);
+  assert.deepEqual(hrFirst.kinds,['protected','prose','blank','prose']);
+  const realYaml=classify('---\ntags: [a]\n---\n正文');
+  assert.equal(realYaml.yamlEnd,2);
+  assert.deepEqual(realYaml.yaml,[true,true,true,false]);
+});
+
+test('0.2.2 rev2: smart Enter/Backspace allows flush-left lazy list/quote prose and guards indented/special boundaries',async()=>{
+  const {EditorState}=await import('@codemirror/state');
+  const mk=doc=>{const s=EditorState.create({doc,extensions:[docModelField]});return {doc:s.doc,m:s.field(docModelField)};};
+  const apply=(doc,edit)=>doc.slice(0,edit.from)+edit.insert+doc.slice(edit.to);
+
+  for(const [doc,lineNo,label] of [
+    ['- 列表\n紧贴正文',2,'flush-left lazy list prose'],
+    ['- `code3`\n\t- \n示例第一行',3,'flush-left prose after empty nested list item'],
+    ['\t- \n示例第一行',2,'standalone tab bullet then prose'],
+    ['> 引用\n紧贴正文',2,'flush-left lazy quote prose'],
+  ]){
+    const st=mk(doc), ln=st.doc.line(lineNo);
+    const enterEnd=smartParagraphEnterEdit(st.doc,st.m,ln.to,ln.to,collectLineSpans);
+    assert.deepEqual(enterEnd,{from:ln.to,to:ln.to,insert:'\n\n',anchor:ln.to+2},`${label} end Enter`);
+    const afterEnd=mk(apply(doc,enterEnd));
+    const bsEnd=smartParagraphBackspaceEdit(afterEnd.doc,afterEnd.m,enterEnd.anchor,enterEnd.anchor);
+    assert.ok(bsEnd,`${label} end Backspace`);
+    assert.equal(apply(afterEnd.doc.toString(),bsEnd),doc);
+
+    const mid=ln.from+2;
+    const enterMid=smartParagraphEnterEdit(st.doc,st.m,mid,mid,collectLineSpans);
+    assert.deepEqual(enterMid,{from:mid,to:mid,insert:'\n\n',anchor:mid+2},`${label} mid Enter`);
+    const afterMid=mk(apply(doc,enterMid));
+    const bsMid=smartParagraphBackspaceEdit(afterMid.doc,afterMid.m,enterMid.anchor,enterMid.anchor);
+    assert.ok(bsMid,`${label} mid Backspace`);
+    assert.equal(apply(afterMid.doc.toString(),bsMid),doc);
+  }
+
+  for(const [doc,lineNo,label] of [
+    ['- 列表\n  缩进续行',2,'space indented continuation'],
+    ['- 列表\n\t缩进续行',2,'tab indented continuation'],
+    ['- 列表\n![[图.png]]',2,'image after list'],
+    ['> 引用\n2. 惰性有序',2,'lazy ordered item in quote'],
+    ['> 引用\n<span style="color:#d64545;">跨行\n红字</span>',2,'unbalanced inline html open'],
+    ['> 引用\n<span style="color:#d64545;">跨行\n红字</span>',3,'unbalanced inline html close'],
+  ]){
+    const st=mk(doc), ln=st.doc.line(lineNo);
+    assert.equal(smartParagraphEnterEdit(st.doc,st.m,ln.to,ln.to,collectLineSpans),null,label);
+  }
+
+  for(const [doc,lineNo,label] of [
+    ['- 列表\n\n正文',3,'guard list then blank then prose'],
+    ['> 引用\n\n正文',3,'guard quote then blank then prose'],
+    ['- 列表\n  缩进续行\n\n正文',4,'guard indented continuation then blank then prose'],
+    ['- 列表\n紧贴正文',2,'guard list directly above prose'],
+  ]){
+    const st=mk(doc), ln=st.doc.line(lineNo);
+    assert.equal(smartParagraphBackspaceEdit(st.doc,st.m,ln.from,ln.from),null,label);
+  }
 });

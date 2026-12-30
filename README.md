@@ -10,10 +10,11 @@ Mengren Editor keeps Markdown notes compact and evenly spaced, resizes images by
 
 ### Consistent block spacing
 
-- Body text uses line-height 1.62. Paragraphs and top-level list items get 0.28em of padding on each side, so every pair of neighbouring blocks is separated by the same gap. Theme paragraph and list margins are not stacked on top.
+- Body text uses line-height 1.62. Paragraphs and top-level list items get 0.45em of padding on each side, so every pair of neighbouring blocks is separated by the same gap. Theme paragraph and list margins are not stacked on top.
+- Single-Enter block spacing (enabled by default, toggleable in settings) gives single-newline prose, list continuations, and multi-line quotes the same uniform block gap across Live Preview, Reading view, and PDF export without rewriting source files, while keeping wrapped lines, explicit hard line breaks, and protected regions intact.
 - Quotes, nested lists, indented list paragraphs and standalone indented code join the same spacing model. Automatic line wrapping inside one paragraph stays at the body line-height.
 - Headings keep symmetric padding of their own: H1 0.95em, H2 0.82em, H3 0.70em and H4 to H6 0.58em on each side.
-- Painted blocks, meaning fenced code backgrounds, quote bars, Callout boxes, Tab knowledge row backgrounds, table borders, horizontal rules and standalone images or drawings, keep half of the visible prose gap outside their paint (block padding plus half the line leading, about 0.59em). Paint to text and paint to paint therefore look exactly like text to text, about 18.9px at a 16px font size.
+- Painted blocks, meaning fenced code backgrounds, quote bars, Callout boxes, Tab knowledge row backgrounds, table borders, horizontal rules and standalone images or drawings, keep half of the visible prose gap outside their paint (block padding plus half the line leading, about 0.76em). Paint to text and paint to paint therefore look exactly like text to text, about 24.3px at a 16px font size.
 - Live Preview, Reading view and PDF export follow the same rule. Only unindented code and quotes count as painted blocks; indented ones inside lists keep list spacing.
 
 ### Tab knowledge rows
@@ -30,7 +31,7 @@ The optional formatting command inserts the standard blank lines that Markdown p
 
 ### Native editing
 
-Enter, Shift+Enter, Tab and Backspace, as well as list, quote and indentation continuation, are handled by Obsidian. The plugin only adds a **Toggle bullet list** command (default hotkey `Ctrl/Cmd+Shift+8`) and keyboard shortcuts while an image resize frame is selected (`Delete`/`Backspace` to delete in place without scroll jump, `Enter` to insert a line below, arrow keys to move the caret, and `Ctrl/Cmd+C`/`X` to copy or cut). A blank line that holds the caret stays visible and editable, and collapses again when you move away. Source mode stays native.
+In Live Preview, pressing `Enter` in ordinary prose (including flush-left prose directly below lists or quotes) automatically starts a new standard blank-line paragraph (enabled by default, toggleable via **正文按 Enter 自动空行分段**); `Shift+Enter` inserts a soft line break inside the paragraph, and pressing `Backspace` at the start of a new paragraph unwraps the separator in one step. Lists, quotes, code blocks, tables, hard line breaks, IME composition, and Source mode stay completely native. The plugin also ships a full set of 17 wolai-style block and inline editing commands with non-conflicting default hotkeys (paragraph `Ctrl/Cmd+Alt+0`, headings `Ctrl/Cmd+Alt+1..6`, bullet/ordered/task lists `Ctrl/Cmd+Shift+8/7/9`, quote `Ctrl/Cmd+Shift+.`, Callout `Ctrl/Cmd+Alt+Q`, fenced code `Ctrl/Cmd+Alt+C`, horizontal rule `Ctrl/Cmd+Alt+-`, 3×3 table `Ctrl/Cmd+Alt+T`, inline code `Ctrl/Cmd+Alt+\``, strikethrough `Ctrl/Cmd+Shift+X`), plus keyboard shortcuts while an image resize frame is selected (`Delete`/`Backspace` to delete in place without scroll jump, `Enter` to insert a line below, arrow keys to move the caret, and `Ctrl/Cmd+C`/`X` to copy or cut). A blank line that holds the caret stays visible and editable, and collapses again when you move away.
 
 ### Image resizing
 
@@ -114,9 +115,13 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 > **Mengren Editor（猛人编辑器）**，原名「猛人obsidian编辑插件」。0.1.8 起为符合 Obsidian 社区目录规则（名称不能含 “Obsidian”），显示名改为 Mengren Editor；内部 ID `trader-editor-tools` 不变，已有设置、快捷键和备份不受影响。
 
-版本 **0.2.0**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
+版本 **0.2.2**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
 
 [下载发布版](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/releases/latest) · [更新记录](CHANGELOG.md) · [开发指南](CONTRIBUTING.md) · [架构](docs/ARCHITECTURE.md) · [测试记录](TESTING.md) · [问题反馈](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/issues)
+
+0.2.2 **全块 0.45em 留白基准、单回车独立块间距、全套 17 项仿 wolai 快捷键与安全批量格式化**：全块默认每侧留白升级至 `0.45em`（双侧 `14.4px`），新增默认开启的 **单回车正文行按独立块间距显示**，彻底根治列表/缩进续行与引用块内/下方的单回车粘连与顶格懒续正文回车分段失效（Live Preview、阅读模式与 PDF 统一呈现标准块间距，不改写源码，自动保护折行、硬换行与 5 类禁区）；内置全套 17 项零冲突仿 wolai 快捷键（正文 `Ctrl/Cmd+Alt+0`、标题 `1–6`、无序/有序/待办 `Ctrl/Cmd+Shift+8/7/9`、引用 `Ctrl/Cmd+Shift+.`、提示框 `Ctrl/Cmd+Alt+Q`、代码块 `Ctrl/Cmd+Alt+C`、分割线 `Ctrl/Cmd+Alt+-`、3×3 表格 `Ctrl/Cmd+Alt+T`、行内代码 `Ctrl/Cmd+Alt+\``、删除线 `Ctrl/Cmd+Shift+X`），完整保护彩色 `<span>` 与单步撤销。
+
+0.2.1 **有序列表、智能分段与拖动把手全面修复**：新增 **切换有序列表** 命令（`Ctrl/Cmd+Shift+7`）与浮动条 `1. 列表` 按钮（支持嵌套缩进栈编号、窄屏自动换行与顶部向下翻转）；新增默认开启的 **正文按 Enter 自动空行分段**（`Shift+Enter` 块内换行，新段首 `Backspace` 一步退回，绝不劈裂彩色标签，不影响列表/引用/代码/表格与输入法选词）；修复彩色正文段落及跨行内联无法拖动、文档底部幽灵把手、窄分栏裁切、行号栏重叠及长块滚动后把手消失等 5 类问题。
 
 0.2.0 **架构升级与体验增强**：增量文档模型带来千倍性能提升并移除运行时 `marked` 依赖，源码与产物体积双减半；实时预览彩色文字零 HTML 暴露且点击中间可直接编辑；支持跨行选中浮动样式条；新增 `Ctrl/Cmd+Shift+8` 无序列表切换快捷键；单击选中图片按 `Delete/Backspace` 可原地删除不跳顶；完成 8 类 Bug 修复与 11 项属性测试保护。
 
@@ -191,19 +196,19 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 | 参数 | 已验证默认值 |
 | --- | --- |
 | 同一正文段内自动折行 | line-height 1.62 |
-| 正文、一级列表项 | 上下各 0.28em |
+| 正文、一级列表项 | 上下各 0.45em |
 | H1 | 上下各 0.95em |
 | H2 | 上下各 0.82em |
 | H3 | 上下各 0.70em |
 | H4–H6 | 上下各 0.58em |
-| 代码块、引用、提示框、表格、图片 | 外侧各留半份正文空白（默认约 0.59em） |
+| 代码块、引用、提示框、表格、图片 | 外侧各留半份正文空白（默认约 0.76em） |
 | 列表缩进 | 1.8em |
 
-正文↔正文、列表↔列表、正文↔列表、列表↔缩进段落、引用↔正文使用同一套块间距，嵌套列表项也参与。总相邻留白约 0.56em，不再添加额外 margin 或主题列表间距。引用只保留横向边线和缩进，不叠加主题的垂直留白。真正的独立缩进代码块也使用同一外部间距，但代码块内部换行保持紧凑。Live Preview 中结构性空白行（含仅有 `>` 的引用段落分隔行）压缩为零高度；源码模式保留正常空行。
+正文↔正文、列表↔列表、正文↔列表、列表↔缩进段落、引用↔正文使用同一套块间距，嵌套列表项也参与。总相邻留白约 0.90em，不再添加额外 margin 或主题列表间距。引用只保留横向边线和缩进，不叠加主题的垂直留白。真正的独立缩进代码块也使用同一外部间距，但代码块内部换行保持紧凑。Live Preview 中结构性空白行（含仅有 `>` 的引用段落分隔行）压缩为零高度；源码模式保留正常空行。
 
 ### 代码块、引用、提示框、表格、图片的外侧空白
 
-眼睛看到的“两段正文之间的空白”，是上一段文字底边到下一段文字顶边的距离：两份正文留白（0.28em × 2）加上下两行各自的半份行距，16px 字号时约 18.9px。代码块的灰色背景、引用和提示框的竖线或盒子、表格框线、图片边缘都是硬边，所以它们外侧各留**半份**这样的空白（0.28em + 半份行距 ≈ 0.59em）：硬边到相邻文字、硬边到另一个硬边，看到的空白都和正文到正文一样。标题保留自己更大的上下留白。
+眼睛看到的“两段正文之间的空白”，是上一段文字底边到下一段文字顶边的距离：两份正文留白（0.45em × 2）加上下两行各自的半份行距，16px 字号时约 24.3px。代码块的灰色背景、引用和提示框的竖线或盒子、表格框线、图片边缘都是硬边，所以它们外侧各留**半份**这样的空白（0.45em + 半份行距 ≈ 0.76em）：硬边到相邻文字、硬边到另一个硬边，看到的空白都和正文到正文一样。标题保留自己更大的上下留白。
 
 编辑模式、阅读模式和导出 PDF 使用同一规则。编辑模式把这些块旁边的分隔空行显示为半份空白（两侧都是这类块时为两份），中间没有空行、文字直接贴着代码块或引用时，给贴着的那一行加同样的空白；阅读和 PDF 按每个块外层的容器补空白，不依赖 Obsidian 阅读模式特有的分区名称。阅读和 PDF 中单独成段的图片按行底对齐，不再在图片下方多留一段文字基线空隙。只处理顶格书写的代码块和引用，列表里缩进的代码、引用保持列表间距。只改变显示，不改笔记源码。
 
@@ -211,7 +216,7 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 ### Tab 缩进知识行
 
-默认开启“Tab 缩进按知识行显示”。独立缩进块中，所有非空行都以 Tab（允许前面 0–3 个空格）开头时，每个物理行上下各留 0.28em；同一行自动折成两三行只使用 1.62 行高。组内空白分隔行不叠加空洞，正文↔Tab 行、Tab 行↔Tab 行使用相同留白。仅改变显示，不删除 Tab，不写回正文。
+默认开启“Tab 缩进按知识行显示”。独立缩进块中，所有非空行都以 Tab（允许前面 0–3 个空格）开头时，每个物理行上下各留 0.45em；同一行自动折成两三行只使用 1.62 行高。组内空白分隔行不叠加空洞，正文↔Tab 行、Tab 行↔Tab 行使用相同留白。仅改变显示，不删除 Tab，不写回正文。
 
 标准 Markdown 本来把独立 Tab 缩进识别成代码块，本功能是可选的显示增强，不把它伪称为标准段落。阅读/打印也按相同规则显示；停用插件恢复原生缩进代码显示。围栏代码、空格缩进代码不转换；与真正代码内容完全相同而无法可靠区分时保守不转换。如果 Tab 用于程序代码，请关闭此设置。新建普通段落仍推荐标准空行分段。
 
@@ -232,15 +237,15 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 **旧笔记不必逐处按回车：运行一次格式化命令，检查预览并确认即可。** 没有空行的物理软换行仍属于原来的同一 Markdown 段落；插件不偷偷改写，也不只在 Live Preview 假造段落，让阅读/PDF 仍显示不同结构。
 
-### 原生编辑逻辑与空白输入行
+### 正文智能分段、列表切换与空白输入行
 
-从 0.1.4 开始移除原来的 Enter 分段增强。Enter、Shift+Enter、Tab、Backspace 等常规文本输入与列表/引用延续全部交给 Obsidian 原生编辑器处理；旧 `paragraphEnter` 设置被忽略，不再显示该开关。普通正文回车不会自动变成双换行；需要独立段落时使用标准空行，或主动运行格式化预览。0.2.0 仅在以上基础上额外提供 **切换无序列表** 命令（默认快捷键 `Ctrl/Cmd+Shift+8`，可在 Obsidian 快捷键设置中修改或取消）以及 **单击选中图片缩放框时的键盘操作**（`Delete/Backspace` 原地删除、`Enter` 下方换行、方向键移光标、`Ctrl/Cmd+C/X` 复制剪切）。
+0.2.1 起在 Live Preview 中提供默认开启的 **正文按 Enter 自动空行分段**（可在设置「段落与排版」中关闭）：在普通正文行按 `Enter` 自动插入标准空行开启新段（`Shift+Enter` 保持块内软换行，新段首按 `Backspace` 一步退回或合并两段，单步 `Ctrl+Z` 撤销）；行尾彩色标签闭合内侧自动外吸附、绝不劈裂标签；列表、引用、代码、表格、硬换行、输入法选词与源码模式全部保持原生。此外提供 **切换无序列表**（`Ctrl/Cmd+Shift+8`）、**切换有序列表**（`Ctrl/Cmd+Shift+7`，支持按缩进嵌套编号）以及 **单击选中图片缩放框时的键盘操作**（`Delete/Backspace` 原地删除、`Enter` 下方换行、方向键移光标、`Ctrl/Cmd+C/X` 复制剪切）。
 
 编辑器获得焦点时，光标/选区所在的空白行、仅含 Tab 的行和空引用前缀行保留正常可见行高，可以继续输入和撤销。光标移走或编辑器失焦后，单个结构性空行恢复紧凑显示；空白笔记保持可点击。这个临时输入空间不会写入额外空行。源码模式仍使用原生空行显示。
 
 ### 连续回车与主动留白（0.1.5）
 
-默认开启设置“保留连续空行的额外留白”。两个正文块之间：0 个空行仍是同一段的软换行；1 个空行是正常分段，间距约 0.56em；2 个空行增加一行高度；3 个空行增加两行高度，以此类推。段首普通空行完整保留；段尾第一个空行仍作为结构分隔，最后的空光标位置不计入已保存的额外空行。正在输入的光标行另有临时可见空间。
+默认开启设置“保留连续空行的额外留白”。两个正文块之间：0 个空行仍是同一段的软换行；1 个空行是正常分段，间距约 0.90em；2 个空行增加一行高度；3 个空行增加两行高度，以此类推。段首普通空行完整保留；段尾第一个空行仍作为结构分隔，最后的空光标位置不计入已保存的额外空行。正在输入的光标行另有临时可见空间。
 
 第一个空行是分段用途，不是额外留白。因此从正文末尾开始，按两次 Enter 再写正文是正常段间距；按三次 Enter 再写正文才增加一行留白。折行不增加留白；格式化保留已有连续空行，不自动删除。
 
@@ -299,9 +304,9 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 编辑模式下选中一个段落内的文字：
 
 - 右键 → “猛人编辑：文字颜色…”或“背景高亮…” → 选颜色。
-- **wolai 式选中浮动样式条**：编辑模式下在单行或多行内选中正文文字后，选区正上方自动浮现紧凑工具条，可直接点颜色圆点批量赋文字色/背景高亮、切换 `U` 下划线、一键清除样式或切换无序列表（单步撤销），并实时同步设置页自定义配色。
+- **wolai 式选中浮动样式条**：编辑模式下在单行或多行内选中正文文字后，选区正上方自动浮现紧凑工具条，可直接点颜色圆点批量赋文字色/背景高亮、切换 `U` 下划线、一键清除样式、切换无序列表或有序列表（单步撤销），窄屏自动换行、贴顶自动向下翻转，并实时同步设置页自定义配色。
 - **Live Preview 零代码外露**：编辑模式下无论光标是否停在彩色文字内部，`<span data-mengren-style="1" ...>` 开闭标签都会自动折叠隐形并设为原子跳过区间，直接点击彩色文字中间即可精准落入光标编辑，不会整壳全选覆盖或把光标插进 HTML 属性里；删空最后一个字符时自动连同空标签外壳一并清理。切换为源码模式（Source Mode）时照常显示真实源码。
-- **快速切换无序列表**：内置命令 **切换无序列表**（默认快捷键 `Ctrl/Cmd+Shift+8`），可在普通正文、无序列表与有序列表之间单事务可逆切换，自动跳过 YAML 与代码块。
+- **快速切换列表**：内置命令 **切换无序列表**（`Ctrl/Cmd+Shift+8`）与 **切换有序列表**（`Ctrl/Cmd+Shift+7`），可在普通正文、无序列表与嵌套有序列表之间单事务可逆切换，自动跳过 YAML 与代码块。
 - 命令面板搜索插件名，运行颜色、高亮、切换下划线、清除样式命令。
 - 常用颜色在设置页自定义。前 9 个槽位各有独立颜色/高亮命令，可在 Obsidian 快捷键页绑定，例如 Alt+1。插件不强占默认快捷键。
 

@@ -1,5 +1,5 @@
 import { ViewPlugin, Decoration, EditorView, keymap } from '@codemirror/view'; import { RangeSetBuilder, EditorState, Transaction, Prec } from '@codemirror/state';
-import { classify, docModelField, toggleBulletList, F_YAML, F_INDENT, escaped } from './doc-model.mjs';
+import { classify, docModelField, toggleBulletList, toggleOrderedList, isTableRule, F_YAML, F_INDENT, escaped } from './doc-model.mjs';
 const HEX = /^#[0-9a-f]{6}$/i, ACTIONS = new Set(['color', 'highlight', 'underline', 'clear-color', 'clear-highlight', 'clear-underline', 'clear']); function readStyleTag(raw) {
   let m = raw.match(/^<span data-mengren-style="1" style="([^"]*)">$/i); if (m) { const styles = {}; for (const decl of m[1].split(';').filter(s => s.trim())) {
       const pair = decl.trim().match(/^(color|background-color|text-decoration)\s*:\s*(.+)$/i); if (!pair) return null; const k = pair[1].toLowerCase(), v = pair[2].trim();
@@ -192,7 +192,7 @@ function styleSelectionPatches(text, start, end, kind, value) {
     if (lEnd <= start || l.start >= end) continue;
     if (!l.text.trim() || data.yaml[i] || data.fenceOf[i] >= 0 || data.indentedCode[i]) continue;
     if (data.kinds[i] === 'protected' && !data.quotes[i] && !data.continuations[i]) continue;
-    if (data.table[i] && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(l.text)) continue;
+    if (data.table[i] && isTableRule(l.text.replace(/^\s*(?:>\s*)+/, ''))) continue;
     const sA = Math.max(l.start + textPrefix(l.text).length, start), sB = Math.min(lEnd, end);
     if (sA >= sB) continue;
     const ranges = [];
@@ -328,8 +328,8 @@ function textStyleExtension(plugin = null, editorInfoField = null) {
       const act = (kind, value) => {
         const view = this.view, sel = view.state.selection.main; if (sel.empty) return;
         const text = view.state.doc.toString();
-        if (kind === 'bullet') {
-          const res = toggleBulletList(text, sel.from, sel.to);
+        if (kind === 'bullet' || kind === 'ordered') {
+          const res = (kind === 'ordered' ? toggleOrderedList : toggleBulletList)(text, sel.from, sel.to);
           if (res.text !== text) view.dispatch({ changes: res.changes, selection: { anchor: res.selectFrom, head: res.selectTo }, userEvent: 'input.list' });
         } else {
           try {
@@ -349,7 +349,7 @@ function textStyleExtension(plugin = null, editorInfoField = null) {
       this.bar.appendChild(doc.createElement('i')).className = 'tet-fb-sep';
       for (const c of colors) mk('tet-fb-dot tet-fb-bg', `高亮：${c.name}`, 'highlight', c.background, c.background);
       this.bar.appendChild(doc.createElement('i')).className = 'tet-fb-sep';
-      for (const [k, l, t] of [['underline', 'U', '下划线'], ['clear', '✕', '清除样式'], ['bullet', '• 列表', '切换无序列表']]) mk('tet-fb-btn', t, k, null, null, l);
+      for (const [k, l, t] of [['underline', 'U', '下划线'], ['clear', '✕', '清除样式'], ['bullet', '• 列表', '切换无序列表'], ['ordered', '1. 列表', '切换有序列表']]) mk('tet-fb-btn', t, k, null, null, l);
       return this.bar;
     }
     scheduleBar() {
@@ -365,14 +365,19 @@ function textStyleExtension(plugin = null, editorInfoField = null) {
           }
           if (!hasEditable) return null;
           const rA = view.coordsAtPos(sel.from), rB = view.coordsAtPos(Math.min(sel.to, a.to));
-          return rA && rB ? { left: (rA.left + rB.left) / 2, top: Math.min(rA.top, rB.top) } : null;
+          return rA && rB ? { left: (rA.left + rB.left) / 2, top: Math.min(rA.top, rB.top), bottom: Math.max(rA.bottom, rB.bottom) } : null;
         },
         write: pos => {
           if (!pos) return this.hideBar();
           const bar = this.ensureBar(); bar.hidden = false;
-          const win = this.view.dom.ownerDocument.defaultView, w = bar.offsetWidth || 260, h = bar.offsetHeight || 30;
-          bar.style.left = Math.max(8, Math.min(pos.left - w / 2, (win?.innerWidth || 1200) - w - 8)) + 'px';
-          bar.style.top = Math.max(8, pos.top - h - 8) + 'px';
+          bar.style.removeProperty('left');
+          const win = this.view.dom.ownerDocument.defaultView;
+          const vw = win?.visualViewport?.width ?? win?.innerWidth ?? 1200;
+          const vh = win?.visualViewport?.height ?? win?.innerHeight ?? 800;
+          const w = bar.offsetWidth || 360, h = bar.offsetHeight || 30;
+          bar.style.left = Math.max(8, Math.min(pos.left - w / 2, Math.max(8, vw - w - 8))) + 'px';
+          const above = pos.top - h - 8;
+          bar.style.top = (above < 8 ? Math.min(Math.max(8, vh - h - 8), pos.bottom + 8) : above) + 'px';
         },
       });
     }
@@ -449,4 +454,4 @@ function textStyleExtension(plugin = null, editorInfoField = null) {
     { key: 'Delete', run: v => edgeDelete(v, 1) },
   ]))];
 }
-export { stylePatch, styleSelectionPatches, captureSelection, commitStyle, readStyleTag, semanticStyleRanges, textStyleExtension, HEX };
+export { stylePatch, styleSelectionPatches, captureSelection, commitStyle, readStyleTag, semanticStyleRanges, textStyleExtension, HEX, isLivePreview, collectLineSpans, textPrefix };

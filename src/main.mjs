@@ -1,15 +1,16 @@
 import { Plugin, PluginSettingTab, Setting, Modal, Menu, Notice, MarkdownView, Platform, editorInfoField, requestUrl, setIcon, normalizePath } from 'obsidian';
-import { docModelField, formatNote, scanImages, imageDimensions, isImageTarget, isExcalidraw, cleanTarget, toggleBulletList } from './doc-model.mjs';
+import { docModelField, formatNote, scanImages, imageDimensions, isImageTarget, isExcalidraw, cleanTarget } from './doc-model.mjs';
 import { captureSelection, commitStyle, textStyleExtension, HEX } from './text-style.mjs';
-import { layoutExtension, applyLayout, decorateTabKnowledge, refreshTabKnowledge, decorateExtraBlankLines, refreshExtraBlankLines } from './layout.mjs';
+import { layoutExtension, applyLayout, decorateTabKnowledge, refreshTabKnowledge, decorateExtraBlankLines, refreshExtraBlankLines, decorateSingleEnterGaps, refreshSingleEnterGaps } from './layout.mjs';
+import { EDIT_COMMANDS } from './edit-commands.mjs';
 import { createImageTools } from './image-tools.mjs'; import { DEFAULT_PREFS as IMAGE_EDIT_PREFS, sanitizePrefs } from './image-editor.mjs';
 import { blockDragExtension } from './block-drag.mjs'; import { createSpeechReader, speechExtension, pruneProgress, RATES, ENGINES, HIGHLIGHTS } from './speech.mjs';
 const { ImageResizeManager, ImageEditManager } = createImageTools({ Modal, Notice, MarkdownView, Platform, editorInfoField, normalizePath });
 const SpeechReader = createSpeechReader({ MarkdownView, Menu, Notice, requestUrl, setIcon }); const DEFAULTS = {
-  layoutVersion: 2, layoutEnabled: true, lineHeight: 1.62, blockPadding: 0.28,
+  layoutVersion: 2, layoutEnabled: true, lineHeight: 1.62, blockPadding: 0.45,
   headingH1: 0.95, headingH2: 0.82, headingH3: 0.70, headingH4: 0.58,
-  listIndent: 1.8, mediaFollowsBody: true, imagePadding: 0.28, tablePadding: 0.28,
-  splitProseLines: true, looseLists: true, splitIndentedListParagraphs: true, tabKnowledgeLines: true, preserveExtraBlankLines: true,
+  listIndent: 1.8, mediaFollowsBody: true, imagePadding: 0.45, tablePadding: 0.45,
+  splitProseLines: true, looseLists: true, splitIndentedListParagraphs: true, tabKnowledgeLines: true, preserveExtraBlankLines: true, smartParagraphEnter: true, singleEnterBlockGap: true,
   blockDrag: true, touchSelectWhileTyping: false, backupEnabled: true, imageResize: true, readingResize: true, freeResize: false, maxImageWidth: 4096,
   imageEdit: true, imageEditPrefs: { ...IMAGE_EDIT_PREFS },
   speechRemember: true, speechRate: 1, speechVoice: '', speechEngine: 'auto', speechHighlight: 'yellow', speechProgress: {},
@@ -65,18 +66,20 @@ function openSpeechDiagnostics(plugin) { openModal(plugin.app, '听书诊断信�
     for (const [k, v] of plugin.speech.diagnostics()) { const tr = table.createEl('tr'); tr.createEl('th', { text: k }); tr.createEl('td', { text: v }); } }); }
 class TraderSettings extends PluginSettingTab { constructor(app, plugin) { super(app, plugin); this.plugin = plugin; } display() {
     const p = this.plugin, s = p.settings, el = this.containerEl; el.empty();
-    el.createEl('p', { text: '格式化只在主动运行命令并确认预览后修改笔记。支持快捷键 Ctrl/Cmd+Shift+8（切换无序列表）及选中文本浮动样式条。', cls: 'tet-muted' });
+    el.createEl('p', { text: '格式化只在主动运行命令并确认预览后修改笔记。内置仿 wolai 快捷键：正文/标题（Ctrl/Cmd+Alt+0–6）、无序/有序/待办列表（Ctrl/Cmd+Shift+8、Ctrl/Cmd+Shift+7、Ctrl/Cmd+Shift+9）、引用、提示框、代码块、分割线、表格、行内代码、删除线及选中文本浮动样式条。', cls: 'tet-muted' });
     const toggle = (name, desc, key) => new Setting(el).setName(name).setDesc(desc).addToggle(t => t.setValue(s[key]).onChange(async v => { s[key] = v; await p.saveSettings(); }));
     const slider = (name, key, min, max, step = 1) => new Setting(el).setName(name).addSlider(t => t.setLimits(min, max,
       step).setValue(s[key]).setDynamicTooltip().onChange(async v => { s[key] = v; await p.saveSettings(); })); new Setting(el).setName('段落与排版').setHeading();
     for (const [n, d, k] of [
       ['启用统一排版', '影响 Live Preview、阅读模式和 PDF；不改写笔记源码。', 'layoutEnabled'],
+      ['正文按 Enter 自动空行分段', '普通正文按 Enter 自动新开标准段落块（Shift+Enter 块内换行，新段首 Backspace 一步退回）；不影响列表、引用、代码、表格与输入法选词。', 'smartParagraphEnter'],
+      ['单回车正文行按独立块间距显示', '旧笔记或粘贴内容的单回车正文、列表续行与引用块也按独立块间距显示（支持 Live Preview、阅读模式与 PDF），不改写笔记源码；自动折行与行尾硬换行保持紧凑行距。', 'singleEnterBlockGap'],
     ]) toggle(n, d, k); for (const item of SLIDERS) slider(...item); new Setting(el).setName('表格、图片间距跟随正文')
       .setDesc('代码块、引用、提示框、表格、图片外侧留半份正文空白。关闭后可单独设置图片与表格留白。')
       .addToggle(t => t.setValue(s.mediaFollowsBody).onChange(async v => { s.mediaFollowsBody = v; await p.saveSettings(); this.display(); }));
     slider('图片上下每侧留白（em）', 'imagePadding', 0, 3, 0.01).setDisabled(s.mediaFollowsBody); slider('表格上下每侧留白（em）', 'tablePadding', 0, 3, 0.01).setDisabled(s.mediaFollowsBody);
     new Setting(el).setName('恢复已验证 wolai 基准')
-      .setDesc('正文行距 1.62；正文和顶层列表每侧 0.28em；标题上下对称。不会修改笔记。')
+      .setDesc('正文行距 1.62；正文和顶层列表每侧 0.45em；标题上下对称。不会修改笔记。')
       .addButton(b => b.setButtonText('恢复基准').onClick(async () => { for (const k of ['layoutVersion', 'mediaFollowsBody', 'imagePadding', 'tablePadding',
           ...SLIDERS.map(x => x[1])]) s[k] = DEFAULTS[k]; await p.saveSettings(); this.display(); })); for (const [n, d, k] of [
       ['格式化：逐行分段', '普通正文物理换行独立成段；顶层列表后未缩进正文独立成段。', 'splitProseLines'],
@@ -136,16 +139,18 @@ const STYLE_OPS = [['color', '文字颜色…', 'palette'], ['highlight', '背�
     this.addCommand({ id: 'read-aloud-from-start', name: '听书：从头朗读当前笔记', checkCallback: listen('start') });
     this.addCommand({ id: 'read-aloud-diagnostics', name: '听书：显示诊断信息', callback: () => openSpeechDiagnostics(this) });
     this.addCommand({ id: 'read-aloud-stop', name: '听书：停止朗读', checkCallback: c => { if (!this.speech.session) return false; if (!c) this.speech.stop(); return true; } });
-    this.registerMarkdownPostProcessor((el, ctx) => { this.images.annotate(el, ctx); decorateTabKnowledge(el, ctx, this.settings); decorateExtraBlankLines(el, ctx, this.settings); });
+    this.registerMarkdownPostProcessor((el, ctx) => { this.images.annotate(el, ctx); decorateTabKnowledge(el, ctx, this.settings); decorateExtraBlankLines(el, ctx, this.settings); decorateSingleEnterGaps(el, ctx, this.settings); });
     this.addSettingTab(new TraderSettings(this.app, this));
-    this.addCommand({ id: 'toggle-bullet-list', name: '切换无序列表', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: '8' }], editorCallback: ed => {
-      const text = ed.getValue(), res = toggleBulletList(text, ed.posToOffset(ed.getCursor('from')), ed.posToOffset(ed.getCursor('to'))); if (res.text === text) return;
-      if (ed.cm) ed.cm.dispatch({ changes: res.changes, selection: { anchor: res.selectFrom, head: res.selectTo }, userEvent: 'input.list' }); else {
+    const runEditorCommand = (ed, cmd) => {
+      const text = ed.getValue(), res = cmd.run(text, ed.posToOffset(ed.getCursor('from')), ed.posToOffset(ed.getCursor('to'))); if (res.text === text) return;
+      if (ed.cm) ed.cm.dispatch({ changes: res.changes, selection: { anchor: res.selectFrom, head: res.selectTo }, scrollIntoView: true, userEvent: cmd.userEvent || 'input.block' }); else {
         const pos = o => { const ps = res.text.slice(0, o).split('\n'); return { line: ps.length - 1, ch: ps.at(-1).length }; }; ed.transaction({
           changes: res.changes.map(c => ({ from: ed.offsetToPos(c.from), to: ed.offsetToPos(c.to), text: c.insert })),
-          selection: { from: pos(res.selectFrom), to: pos(res.selectTo) }, }); } } });
+          selection: { from: pos(res.selectFrom), to: pos(res.selectTo) }, }); } };
+    for (const cmd of EDIT_COMMANDS) this.addCommand({ id: cmd.id, name: cmd.name, hotkeys: cmd.hotkeys, editorCallback: ed => runEditorCommand(ed, cmd) });
     this.addCommand({ id: 'format-note', name: '格式化当前笔记（预览 / 备份）', editorCallback: (ed, info) => { if (!info.file) return new Notice('请先保存笔记');
-      if (/\.excalidraw(?:\.md)?$/i.test(info.file.path) || /^excalidraw-plugin:/m.test(ed.getValue().slice(0, 1000))) return new Notice('不格式化 Excalidraw 绘图文件，请在普通 Markdown 笔记中使用');
+      const fm = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(ed.getValue().slice(0, 8192));
+      if (/\.excalidraw(?:\.md)?$/i.test(info.file.path) || (fm && /^excalidraw-plugin[ \t]*:/m.test(fm[1]))) return new Notice('不格式化 Excalidraw 绘图文件，请在普通 Markdown 笔记中使用');
       openFormatPreview(this, ed, info); } }); const imgCtx = (ed, info) => {
       const text = ed.getValue(), pos = ed.posToOffset(ed.getCursor()), tokens = this.imageTokens(text, info.file?.path || '').filter(t => pos >= t.start && pos <= t.end);
       if (tokens.length !== 1) throw new Error('请把光标放到图片的 Markdown 语法内部（可切换源码模式定位）');
@@ -166,7 +171,7 @@ const STYLE_OPS = [['color', '文字颜色…', 'palette'], ['highlight', '背�
         else commitStyle(snap, k); } catch (e) { notifyError(e); } })); })); }
   bindDocument(doc) { this.documents.add(doc); applyLayout(doc, this.settings); this.images.bind(doc); }
   async saveSettings() { await this.saveData(this.settings); for (const doc of this.documents) { applyLayout(doc, this.settings); refreshTabKnowledge(doc, this.settings);
-    refreshExtraBlankLines(doc, this.settings); } for (const v of this.cmViews) v.dispatch({}); }
+    refreshExtraBlankLines(doc, this.settings); refreshSingleEnterGaps(doc, this.settings); } for (const v of this.cmViews) v.dispatch({}); }
   openSettings() { try { this.app.setting.open(); this.app.setting.openTabById(this.manifest.id); } catch { new Notice('请在设置的第三方插件列表里打开本插件的设置，调整听书选项'); } }
   excalidrawAvailable() { try { return !!this.app.plugins?.getPlugin?.('obsidian-excalidraw-plugin'); } catch { return false; } } imageTokens(text, notePath) {
     return scanImages(text).map(t => { const f = this.app.metadataCache.getFirstLinkpathDest(cleanTarget(t.target), notePath),
@@ -177,5 +182,5 @@ const STYLE_OPS = [['color', '文字颜色…', 'palette'], ['highlight', '背�
     const stamp = `${file.basename.replace(/[\\/:*?"<>|]/g, '_')}-${new Date().toISOString().replace(/[:.]/g, '-')}-${reason}`;
     await adapter.write(normalizePath(`${folder}/${stamp}-${Math.random().toString(36).slice(2, 7)}.md`), text); } onunload() {
     this.images?.destroy(); this.imageEdit?.destroy(); this.speech?.destroy();
-    for (const doc of this.documents || []) { refreshTabKnowledge(doc, null); refreshExtraBlankLines(doc, null); doc.body.classList.remove('tet-enabled');
+    for (const doc of this.documents || []) { refreshTabKnowledge(doc, null); refreshExtraBlankLines(doc, null); refreshSingleEnterGaps(doc, null); doc.body.classList.remove('tet-enabled', 'tet-single-enter-gap');
       doc.getElementById('tet-layout-vars')?.remove(); } this.cmViews?.clear(); } }

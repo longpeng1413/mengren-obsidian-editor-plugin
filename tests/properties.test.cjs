@@ -1,13 +1,17 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const fc = require('fast-check');
 let EditorState;
 test.before(async () => { ({ EditorState } = await import('@codemirror/state')); });
 const {
   classify, docModelField, materializeModel, computeTabRows, formatNote, splitPipes, scanImages,
   imageDimensions, resizedToken, sameDocumentPatch, blockAt, dropTargets, moveBlock, toggleBulletList,
+  toggleOrderedList, isPlainProseLine, smartParagraphEnterEdit, smartParagraphBackspaceEdit,
 } = require('../src/doc-model.mjs');
-const { stylePatch, textStyleExtension } = require('../src/text-style.mjs');
+const { stylePatch, textStyleExtension, collectLineSpans } = require('../src/text-style.mjs');
 const { mirrorItems, mirrorCrop, textBox } = require('../src/image-editor.mjs');
 const { createImageTools } = require('../src/image-tools.mjs');
 const { ImageEditManager } = createImageTools({
@@ -80,6 +84,8 @@ test('I1: classifier terminates with exact contiguous offset partition & CM6 inc
     '- 列表项',
     '\t- Tab子项',
     '**<span data-mengren-style="1" style="color:#d93025">重点</span>** [15:24–15:58]',
+    '<span data-mengren-style="1" style="color: #d64545;">行首红字</span>',
+    '<article>块标签</article>',
     '```\ncode\n```',
     '| 列1 | 列2 |\n| --- | --- |\n| 甲 | 乙 |',
     '\tTab知识行',
@@ -116,6 +122,7 @@ test('I1: classifier terminates with exact contiguous offset partition & CM6 inc
       const full = classify(state.doc.toString());
       const { tabRows } = computeTabRows(full.lines, full.indentedCode);
       assert.deepEqual(inc.kinds, full.kinds);
+      assert.deepEqual(inc.opaque, full.opaque);
       assert.deepEqual(inc.table, full.table);
       assert.deepEqual(inc.quotes, full.quotes);
       assert.deepEqual(inc.quoteBlanks, full.quoteBlanks);
@@ -220,7 +227,7 @@ test('I4: block drag preserves trimmed non-blank multiset and never degrades blo
 test('I5: toggleBulletList is algebraically reversible on prose and converts ordered lists', () => {
   const proseLineArb = fc.tuple(
     fc.constantFrom('', '  ', '\t'),
-    fc.string({ minLength: 1, maxLength: 20 }).filter(s => !/[\r\n]/.test(s) && !/^\s*(?:[-+*]|\d+[.)])\s/.test(s) && s.trim().length > 0 && !/^\s*(?:```|~~~|---)/.test(s)),
+    fc.string({ minLength: 1, maxLength: 20 }).filter(s => !/[\r\n]/.test(s) && !/^\s*(?:[-+*]|\d+[.)]|#{1,6})\s/.test(s) && !/^\s*>[ \t]*\[!/.test(s) && s.trim().length > 0 && !/^\s*(?:```|~~~|---)/.test(s)),
   ).map(([ind, body]) => ind + body.trimStart());
   fc.assert(fc.property(fc.array(proseLineArb, { minLength: 1, maxLength: 6 }), fc.constantFrom('\n', '\r\n'), (ls, eol) => {
     const text = ls.join(eol);
@@ -355,4 +362,195 @@ test('I11: speechSegments offsets are strictly monotonic and strip all interval 
       assert.ok(!/secretCode|mc\^2|https:\/\/|15:24|1:00:06|05:10|12:00|59:10|08:15/.test(segs[i].text), segs[i].text);
     }
   }), { numRuns: 300 });
+});
+
+test('I12: toggleOrderedList is algebraically reversible with nested indents and atomic prefix changes', () => {
+  const proseLineArb = fc.tuple(
+    fc.constantFrom('', '  ', '    ', '\t'),
+    fc.string({ minLength: 1, maxLength: 18 }).filter(s => !/[\r\n]/.test(s) && !/^\s*(?:[-+*]|\d+[.)]|#{1,6})[ \t]/.test(s) && !/^\s*>[ \t]*\[!/.test(s) && s.trim().length > 0 && !/^\s*(?:```|~~~|---)/.test(s)),
+  ).map(([ind, body]) => ind + body.trimStart());
+  fc.assert(fc.property(fc.array(proseLineArb, { minLength: 1, maxLength: 7 }), fc.constantFrom('\n', '\r\n'), (ls, eol) => {
+    const text = ls.join(eol);
+    const t1 = toggleOrderedList(text, 0, text.length);
+    for (const c of t1.changes) assert.equal(c.from, c.to);
+    const t2 = toggleOrderedList(t1.text, t1.selectFrom, t1.selectTo);
+    assert.equal(t2.text, text);
+  }), { numRuns: 400 });
+
+  fc.assert(fc.property(fc.constantFrom('', '  ', '\t'), fc.constantFrom('-', '*', '+'), (ind, mark) => {
+    const src = `${ind}${mark} 列表项一\n${ind}${mark} 列表项二`;
+    const res = toggleOrderedList(src, 0, src.length);
+    assert.equal(res.text, `${ind}1. 列表项一\n${ind}2. 列表项二`);
+  }), { numRuns: 200 });
+});
+
+test('I13: smartParagraphEnterEdit and smartParagraphBackspaceEdit are exact inverses and never split inline spans', () => {
+  const plainArb = fc.stringOf(fc.constantFrom(...'甲乙丙丁普通正文段落abcz0123，。； '), { minLength: 2, maxLength: 24 })
+    .filter(s => s.trim().length >= 2 && !/ {2,}/.test(s));
+  fc.assert(fc.property(plainArb, fc.double({ min: 0, max: 1, noNaN: true }), (line, ratio) => {
+    const s0 = EditorState.create({ doc: line, extensions: [docModelField] });
+    const pos = Math.max(1, Math.min(line.length, Math.round(ratio * line.length)));
+    const edit = smartParagraphEnterEdit(s0.doc, s0.field(docModelField), pos, pos, collectLineSpans);
+    if (!edit) return;
+    const s1 = s0.update({ changes: { from: edit.from, to: edit.to, insert: edit.insert }, selection: { anchor: edit.anchor } }).state;
+    const m1 = s1.field(docModelField);
+    if (s1.doc.line(3).text !== '' && !isPlainProseLine(m1, 2)) return;
+    const bs = smartParagraphBackspaceEdit(s1.doc, m1, edit.anchor, edit.anchor);
+    assert.ok(bs, `backspace must invert enter at pos=${pos} on "${line}"`);
+    const s2 = s1.update({ changes: { from: bs.from, to: bs.to, insert: bs.insert }, selection: { anchor: bs.anchor } }).state;
+    assert.equal(s2.doc.toString(), line);
+    assert.equal(bs.anchor, pos);
+  }), { numRuns: 400 });
+
+  const spanLineArb = fc.tuple(
+    fc.constantFrom('', '前文', '甲乙'),
+    fc.constantFrom('重点', '风险控制', 'A'),
+    fc.constantFrom('', '后文', '。'),
+  ).map(([pre, mid, suf]) => `${pre}<span data-mengren-style="1" style="color: #d64545;">${mid}</span>${suf}`);
+  fc.assert(fc.property(spanLineArb, fc.nat(), (line, seed) => {
+    const s0 = EditorState.create({ doc: line, extensions: [docModelField] });
+    const pos = seed % (line.length + 1);
+    const edit = smartParagraphEnterEdit(s0.doc, s0.field(docModelField), pos, pos, collectLineSpans);
+    if (!edit) return;
+    const next = line.slice(0, edit.from) + edit.insert + line.slice(edit.to);
+    for (const part of next.split('\n')) {
+      assert.equal((part.match(/<span\b/g) || []).length, (part.match(/<\/span>/g) || []).length, next);
+    }
+  }), { numRuns: 300 });
+
+  const lazyPrefixArb = fc.constantFrom('- 列表\n', '- 父项\n\t- \n', '> 引用\n');
+  const flushBodyArb = fc.stringOf(fc.constantFrom(...'甲乙丙丁懒续正文abc012，。'), { minLength: 2, maxLength: 18 });
+  fc.assert(fc.property(lazyPrefixArb, flushBodyArb, fc.double({ min: 0, max: 1, noNaN: true }), (prefix, body, ratio) => {
+    const doc = prefix + body;
+    const s0 = EditorState.create({ doc, extensions: [docModelField] });
+    const line = s0.doc.line(s0.doc.lines);
+    const offset = Math.max(1, Math.min(body.length, Math.round(ratio * body.length)));
+    const pos = line.from + offset;
+    const edit = smartParagraphEnterEdit(s0.doc, s0.field(docModelField), pos, pos, collectLineSpans);
+    assert.ok(edit, `expected smart Enter on lazy top prose: ${JSON.stringify(doc)} at ${offset}`);
+    const s1 = s0.update({ changes: { from: edit.from, to: edit.to, insert: edit.insert }, selection: { anchor: edit.anchor } }).state;
+    const bs = smartParagraphBackspaceEdit(s1.doc, s1.field(docModelField), edit.anchor, edit.anchor);
+    assert.ok(bs, `expected smart Backspace inversion on ${JSON.stringify(s1.doc.toString())}`);
+    const s2 = s1.update({ changes: { from: bs.from, to: bs.to, insert: bs.insert }, selection: { anchor: bs.anchor } }).state;
+    assert.equal(s2.doc.toString(), doc);
+    assert.equal(bs.anchor, pos);
+  }), { numRuns: 300 });
+
+  const guardedLazyArb = fc.oneof(
+    fc.constantFrom('- 列表\n  缩进续行', '- 列表\n\t缩进续行', '- 列表\n![[图.png]]', '> 引用\n2. 惰性有序', '> 引用\n<span style="color:#d64545;">跨行\n红字</span>'),
+  );
+  fc.assert(fc.property(guardedLazyArb, doc => {
+    const s0 = EditorState.create({ doc, extensions: [docModelField] });
+    const line = s0.doc.line(2);
+    assert.equal(smartParagraphEnterEdit(s0.doc, s0.field(docModelField), line.to, line.to, collectLineSpans), null);
+  }), { numRuns: 50 });
+
+  const guardedBsArb = fc.constantFrom('- 列表\n\n正文', '> 引用\n\n正文', '- 列表\n  缩进续行\n\n正文', '- 列表\n紧贴正文');
+  fc.assert(fc.property(guardedBsArb, doc => {
+    const s0 = EditorState.create({ doc, extensions: [docModelField] });
+    const last = s0.doc.line(s0.doc.lines);
+    assert.equal(smartParagraphBackspaceEdit(s0.doc, s0.field(docModelField), last.from, last.from), null);
+  }), { numRuns: 50 });
+});
+
+test('I14: v0.2.2 edit commands satisfy algebraic reversibility, HTML balance, HR non-Setext & guard preservation', () => {
+  const {
+    toggleHeading, toggleTaskList, toggleQuote, insertCallout,
+    toggleCodeBlock, insertHorizontalRule, toggleInlineCode, toggleStrikethrough,
+  } = require('../src/edit-commands.mjs');
+
+  const safeBodyArb = fc.stringOf(fc.constantFrom(...'甲乙丙丁重要原则abcz0123，。'), { minLength: 1, maxLength: 16 });
+  const proseLineArb = fc.tuple(fc.constantFrom('', '  '), safeBodyArb).map(([ind, b]) => ind + b);
+
+  fc.assert(fc.property(fc.array(proseLineArb, { minLength: 1, maxLength: 5 }), fc.integer({ min: 1, max: 6 }), fc.constantFrom('\n', '\r\n'), (ls, lvl, eol) => {
+    const text = ls.join(eol);
+    const h1 = toggleHeading(text, 0, text.length, lvl);
+    const h2 = toggleHeading(h1.text, h1.selectFrom, h1.selectTo, lvl);
+    assert.equal(h2.text, text);
+
+    const t1 = toggleTaskList(text, 0, text.length);
+    const t2 = toggleTaskList(t1.text, t1.selectFrom, t1.selectTo);
+    assert.equal(t2.text, text);
+
+    const q1 = toggleQuote(text, 0, text.length);
+    const q2 = toggleQuote(q1.text, q1.selectFrom, q1.selectTo);
+    assert.equal(q2.text, text);
+
+    const c1 = insertCallout(text, 0, text.length);
+    const c2 = insertCallout(c1.text, c1.selectFrom, c1.selectTo);
+    assert.equal(c2.text, text);
+
+    const b1 = toggleCodeBlock(text, 0, text.length);
+    const b2 = toggleCodeBlock(b1.text, b1.selectFrom, b1.selectTo);
+    assert.equal(b2.text, text);
+
+    const hr = insertHorizontalRule(text, 0, 0);
+    const hrLines = hr.text.replace(/\r\n/g, '\n').split('\n');
+    const hrIdx = hrLines.indexOf('---');
+    assert.ok(hrIdx >= 0);
+    if (hrIdx > 0) assert.equal(hrLines[hrIdx - 1], '');
+  }), { numRuns: 300 });
+
+  const styledArb = fc.tuple(
+    fc.constantFrom('', '前文'),
+    safeBodyArb,
+    fc.constantFrom('', '后文'),
+  ).map(([pre, mid, suf]) => `${pre}<span data-mengren-style="1" style="color: #d64545;">${mid}</span>${suf}`);
+
+  fc.assert(fc.property(styledArb, fc.nat(), fc.nat(), (line, s1, s2) => {
+    const a = Math.min(s1 % (line.length + 1), s2 % (line.length + 1));
+    const b = Math.max(s1 % (line.length + 1), s2 % (line.length + 1));
+    for (const fn of [toggleInlineCode, toggleStrikethrough]) {
+      const r1 = fn(line, a, b);
+      assert.equal((r1.text.match(/<span\b/g) || []).length, (r1.text.match(/<\/span>/g) || []).length, r1.text);
+      if (fn === toggleInlineCode) {
+        for (const m of r1.text.matchAll(/(`+)([\s\S]*?)\1/g)) {
+          assert.equal(/<\/?span/i.test(m[2]), false, r1.text);
+        }
+      }
+      if (a === b) {
+        const r2 = fn(r1.text, r1.selectFrom, r1.selectTo);
+        assert.equal(r2.text, line);
+      }
+    }
+    const whole = toggleStrikethrough(line, 0, line.length);
+    assert.equal(toggleStrikethrough(whole.text, 0, whole.text.length).text, line);
+    const wholeCode = toggleInlineCode(line, 0, line.length);
+    assert.equal(toggleInlineCode(wholeCode.text, 0, wholeCode.text.length).text, line);
+  }), { numRuns: 300 });
+});
+
+test('I15: batchFormatVault conserves non-empty bytes, BOM/EOL, idempotence and 100% lossless rollback', () => {
+  const { batchFormatVault, rollbackBackup } = require('../scripts/batch-format-vaults.cjs');
+  const noteArb = fc.tuple(
+    fc.constantFrom('', '\uFEFF'),
+    fc.array(fc.constantFrom('普通正文', '第二行正文', '## 标题', '- 列表甲', '- 列表乙', '> 引用', '```\ncode\n```', '| A | B |\n| --- | --- |\n| 1 | 2 |', ''), { minLength: 1, maxLength: 10 }),
+    fc.constantFrom('\n', '\r\n'),
+  ).map(([bom, ls, eol]) => bom + ls.join(eol));
+
+  fc.assert(fc.property(fc.array(noteArb, { minLength: 1, maxLength: 4 }), notes => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tet-i15-'));
+    try {
+      const originals = new Map();
+      notes.forEach((content, idx) => {
+        const p = path.join(tmp, `note-${idx}.md`);
+        fs.writeFileSync(p, content, 'utf8');
+        originals.set(p, fs.readFileSync(p));
+      });
+      const hidden = path.join(tmp, '.obsidian', 'ignored.md');
+      fs.mkdirSync(path.dirname(hidden), { recursive: true });
+      fs.writeFileSync(hidden, '甲\n乙', 'utf8');
+
+      const r1 = batchFormatVault(tmp, { apply: true, formatNote });
+      assert.equal(fs.readFileSync(hidden, 'utf8'), '甲\n乙');
+      const r2 = batchFormatVault(tmp, { apply: true, formatNote });
+      assert.equal(r2.changed, 0);
+      if (r1.backupDir) {
+        rollbackBackup(r1.backupDir);
+        for (const [p, buf] of originals) assert.deepEqual(fs.readFileSync(p), buf);
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }), { numRuns: 30 });
 });

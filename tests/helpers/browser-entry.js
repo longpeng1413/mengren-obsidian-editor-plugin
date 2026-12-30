@@ -27,7 +27,7 @@ function rendered(text) {
     const html=isExcalidraw(t) ? `<span class="internal-embed excalidraw-embedded-img" src="${esc(t.target)}"><svg class="excalidraw-svg" width="${w}" height="${h||w/2}" viewBox="0 0 200 100"><rect width="200" height="100" fill="#e7effb"/><path d="M10 85 L45 70 L85 75 L120 30 L190 15" stroke="#367bd6" stroke-width="5" fill="none"/></svg></span>` : `<span class="internal-embed image-embed" src="${esc(t.target)}"><img src="https://fixture.invalid/${encodeURI(t.target)}" width="${w}" ${h ? 'height="'+h+'"' : ''} alt="${esc(t.alt)}"></span>`;
     output=output.slice(0,t.start)+html+output.slice(t.end);
   }
-  return marked.parse(output);
+  return marked.parse(output, { breaks: true });
 }
 class PreviewWidget extends WidgetType {
   constructor(text,kind=''){super();this.text=text;this.kind=kind;}

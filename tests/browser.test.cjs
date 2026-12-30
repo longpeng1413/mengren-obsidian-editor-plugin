@@ -199,7 +199,7 @@ test('settings render without unsupported menu APIs; variables carry into print'
   const before=await page.locator('p').first().evaluate(el=>({line:getComputedStyle(el).lineHeight,gap:getComputedStyle(el).marginBottom,pad:getComputedStyle(el).paddingTop,bottom:getComputedStyle(el).paddingBottom}));
   await page.emulateMedia({media:'print'});
   const after=await page.locator('p').first().evaluate(el=>({line:getComputedStyle(el).lineHeight,gap:getComputedStyle(el).marginBottom,pad:getComputedStyle(el).paddingTop,bottom:getComputedStyle(el).paddingBottom}));assert.deepEqual(after,before);
-  assert.equal(after.gap,'0px');assert.equal(after.pad,'4.48px');assert.equal(after.bottom,'4.48px');assert.equal(after.line,'25.92px');
+  assert.equal(after.gap,'0px');assert.equal(after.pad,'7.2px');assert.equal(after.bottom,'7.2px');assert.equal(after.line,'25.92px');
   await page.screenshot({path:path.join(work,'reading-print-preview.png')});await page.emulateMedia({media:'screen'});
 });
 test('Excalidraw disabled does not disable normal images or text commands',async()=>{
@@ -216,9 +216,9 @@ test('verified WoLai baseline has identical four transitions and no visual blank
       const c=getComputedStyle(n),r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,padTop:parseFloat(c.paddingTop),padBottom:parseFloat(c.paddingBottom),line:c.lineHeight,margin:c.marginBlock};
     }));
     assert.equal(values.length,5);
-    for(const v of values) {assert.equal(v.padTop,4.48);assert.equal(v.padBottom,4.48);assert.equal(v.line,'25.92px');assert.equal(v.margin,'0px');}
+    for(const v of values) {assert.equal(v.padTop,7.2);assert.equal(v.padBottom,7.2);assert.equal(v.line,'25.92px');assert.equal(v.margin,'0px');}
     const gaps=values.slice(1).map((v,i)=>v.top+v.padTop-values[i].bottom+values[i].padBottom);
-    for(const gap of gaps) assert.ok(Math.abs(gap-8.96)<0.1,`${mode}: ${gap}`);
+    for(const gap of gaps) assert.ok(Math.abs(gap-14.4)<0.1,`${mode}: ${gap}`);
     if(mode==='live') assert.deepEqual(await page.locator('.tet-gap').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().height)),[0,0,0,0]);
   }
 });
@@ -226,7 +226,7 @@ test('verified WoLai baseline has identical four transitions and no visual blank
 test('automatic wrapped lines get only one pair of block padding',async()=>{
   await setup('自动折行测试内容。'.repeat(90));
   const value=await page.locator('.tet-prose').evaluate(n=>({height:n.getBoundingClientRect().height,line:parseFloat(getComputedStyle(n).lineHeight),padding:parseFloat(getComputedStyle(n).paddingTop)+parseFloat(getComputedStyle(n).paddingBottom)}));
-  assert.ok(value.height>value.line*3);assert.equal(value.padding,8.96);
+  assert.ok(value.height>value.line*3);assert.equal(value.padding,14.4);
   assert.ok(Math.abs((value.height-value.padding)/value.line-Math.round((value.height-value.padding)/value.line))<0.03);
 });
 test('quote, prose, list and standalone indented code have equal external block gaps',async()=>{
@@ -235,16 +235,14 @@ test('quote, prose, list and standalone indented code have equal external block 
     await setup(input,mode);
     const selector=mode==='live'?'.tet-block-start':'.markdown-preview-view > p,.markdown-preview-view > blockquote,.markdown-preview-view > pre,.markdown-preview-view > ul > li';
     const boxes=await page.locator(selector).evaluateAll(ns=>ns.map(n=>{let r=n.getBoundingClientRect(),c=getComputedStyle(n);return {top:r.top,bottom:r.bottom,padTop:parseFloat(c.paddingTop),padBottom:parseFloat(c.paddingBottom),margin:c.marginBlock};}));
-    assert.equal(boxes.length,8);
-    // Multi-line quote/code LP blocks consist of multiple CM lines.
+    assert.equal(boxes.length,mode==='live'?9:8);
     if(mode==='live') {
       const endings=await page.locator('.tet-block-end').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().bottom));
-      // Entering/leaving the quote bar adds its restored outside half (9.44px).
-      for(let i=1;i<boxes.length;i++) assert.ok(Math.abs(boxes[i].top+boxes[i].padTop-endings[i-1]+4.48-8.96-(i===4||i===5?9.44:0))<0.1,JSON.stringify(boxes));
+      for(let i=1;i<boxes.length;i++) assert.ok(Math.abs(boxes[i].top+boxes[i].padTop-endings[i-1]+7.2-14.4-(i===4||i===6?12.16:0))<0.1,JSON.stringify(boxes));
     } else {
-      for(let i=1;i<boxes.length;i++) assert.ok(Math.abs(boxes[i].top+boxes[i].padTop-boxes[i-1].bottom+boxes[i-1].padBottom-8.96)<0.1,JSON.stringify(boxes));
+      for(let i=1;i<boxes.length;i++) assert.ok(Math.abs(boxes[i].top+boxes[i].padTop-boxes[i-1].bottom+boxes[i-1].padBottom-14.4)<0.1,JSON.stringify(boxes));
     }
-    for(const b of boxes) {assert.equal(b.padTop,4.48);assert.equal(b.margin,'0px');}
+    for(const b of boxes) {assert.equal(b.padTop,7.2);assert.equal(b.margin,'0px');}
     if(mode==='reading') {
       const before=await page.locator(selector).evaluateAll(ns=>ns.map(n=>{const c=getComputedStyle(n);return [c.paddingTop,c.paddingBottom,c.marginBlock,c.lineHeight];}));
       await page.emulateMedia({media:'print'});
@@ -254,9 +252,7 @@ test('quote, prose, list and standalone indented code have equal external block 
     assert.equal(await page.evaluate(()=>fixture.text()),input);
   }
 });
-// Visible gap between two prose paragraphs at 16px, line-height 1.62: two block
-// paddings (4.48px) plus two half-leadings (4.96px) around ~1em CJK glyphs.
-const VISIBLE_GAP=18.88;
+const VISIBLE_GAP=24.32;
 test('Live Preview keeps one visible prose gap between text and code, quote, Callout, Tab row, table, rule and drawing paint',async()=>{
   const table='| 层次 | 职责 |\n| --- | --- |\n| 甲 | 职责说明 |';
   const input=['正文一','正文二\n```text\n贴着的代码\n```\n正文三','> 引用',table,'```text\n代码\n```','- 列表','> [!note] 提示\n> 内容','\t知识行',table,table,'---','![[绘图块.md]]','结尾'].join('\n\n');
@@ -377,24 +373,22 @@ test('list indented paragraphs use same block gaps without altering nesting',asy
   const starts=await page.locator('.tet-block-start').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().top+parseFloat(getComputedStyle(n).paddingTop)));
   const ends=await page.locator('.tet-block-end').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().bottom-parseFloat(getComputedStyle(n).paddingBottom)));
   assert.equal(starts.length,5);assert.equal(ends.length,5);
-  for(let i=1;i<starts.length;i++)assert.ok(Math.abs(starts[i]-ends[i-1]-8.96)<.1);
+  for(let i=1;i<starts.length;i++)assert.ok(Math.abs(starts[i]-ends[i-1]-14.4)<.1);
   await setup(input,'reading');
   assert.equal(await page.locator('li').count(),2);
   assert.equal(await page.locator('li').first().locator('p').count(),3);
   const paragraphs=await page.locator('li').first().locator('p').evaluateAll(ns=>ns.map(n=>({top:n.getBoundingClientRect().top,bottom:n.getBoundingClientRect().bottom,pad:parseFloat(getComputedStyle(n).paddingTop)})));
-  for(let i=1;i<paragraphs.length;i++)assert.ok(Math.abs(paragraphs[i].top+paragraphs[i].pad-paragraphs[i-1].bottom-8.96)<.1);
+  for(let i=1;i<paragraphs.length;i++)assert.ok(Math.abs(paragraphs[i].top+paragraphs[i].pad-paragraphs[i-1].bottom-14.4)<.1);
 });
-test('Enter is not intercepted, including legacy paragraphEnter settings; native host owns editing',async()=>{
-  // Fixture has CM's plain fallback, not Obsidian's Markdown continuation
-  // keymap. Assert that the plugin does not add any Enter behavior of its own.
+test('Enter honors smartParagraphEnter toggle and ignores legacy paragraphEnter when disabled',async()=>{
   for(const text of ['正文','- list','> quote','>**quote**','\tcode','```js','line  ']) {
-    await setup(text);await page.evaluate(()=>{fixture.plugin.settings.paragraphEnter=true;fixture.cm.dispatch({selection:{anchor:fixture.text().length}});});
+    await setup(text);await page.evaluate(()=>{fixture.plugin.settings.smartParagraphEnter=false;fixture.plugin.settings.paragraphEnter=true;fixture.cm.dispatch({selection:{anchor:fixture.text().length}});});
     await page.locator('.cm-content').focus();await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(()=>fixture.text()),text+'\n');
     const height=await page.locator('.cm-line').last().evaluate(n=>n.getBoundingClientRect().height);assert.ok(height>0,text);
     await page.evaluate(()=>fixture.undo());assert.equal(await page.evaluate(()=>fixture.text()),text);
   }
-  await setup('正文');await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:1}}));await page.locator('.cm-content').focus();await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>fixture.text()),'正\n文');
+  await setup('正文');await page.evaluate(()=>{fixture.plugin.settings.smartParagraphEnter=false;fixture.cm.dispatch({selection:{anchor:1}});});await page.locator('.cm-content').focus();await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>fixture.text()),'正\n文');
 });
 test('caret blank, Tab-only and quote-prefix rows stay visible and editable without altering separators',async()=>{
   for(const prefix of ['','\t','\t\t','> ','> > ']) {
@@ -450,7 +444,7 @@ test('multiple plain blanks retain exactly N-1 rows in live, reading and print',
 });
 
 test('extra spaces survive native Enter/undo, focus changes, toggle and unload',async()=>{
-  await setup('正文');await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:fixture.text().length}}));
+  await setup('正文');await page.evaluate(()=>{fixture.plugin.settings.smartParagraphEnter=false;fixture.cm.dispatch({selection:{anchor:fixture.text().length}});});
   await page.locator('.cm-content').focus();for(let n=0;n<4;n++)await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(()=>fixture.text()),'正文\n\n\n\n');
   assert.equal(await page.locator('.tet-extra-blank').count(),2);
@@ -493,14 +487,13 @@ test('quoted paragraph separators collapse and nested lists retain equal knowled
       assert.equal(await page.locator('.tet-quote-gap').evaluate(n=>n.getBoundingClientRect().height),0);
       const starts=await page.locator('.tet-block-start').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().top+parseFloat(getComputedStyle(n).paddingTop)));
       const ends=await page.locator('.tet-block-end').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().bottom-parseFloat(getComputedStyle(n).paddingBottom)));
-      // Quote paragraphs stay compact inside the bar; leaving the bar adds its outside half.
-      assert.equal(starts.length,7);for(let i=1;i<starts.length;i++)assert.ok(Math.abs(starts[i]-ends[i-1]-8.96-(i===2?9.44:0))<.1);
+      assert.equal(starts.length,7);for(let i=1;i<starts.length;i++)assert.ok(Math.abs(starts[i]-ends[i-1]-14.4-(i===2?12.16:0))<.1);
     } else {
       const ps=await page.locator('blockquote > p').evaluateAll(ns=>ns.map(n=>({top:n.getBoundingClientRect().top,bottom:n.getBoundingClientRect().bottom,pad:parseFloat(getComputedStyle(n).paddingTop)})));
-      assert.ok(Math.abs(ps[1].top+ps[1].pad-ps[0].bottom-8.96)<.1);
+      assert.ok(Math.abs(ps[1].top+ps[1].pad-ps[0].bottom-14.4)<.1);
       const lis=await page.locator('li').evaluateAll(ns=>ns.map(n=>({top:n.getBoundingClientRect().top,pad:parseFloat(getComputedStyle(n).paddingTop),bottom:n.getBoundingClientRect().bottom,child:!!n.querySelector('ul')})));
-      assert.equal(lis.length,4);for(let i=0;i<lis.length;i++)assert.equal(lis[i].pad,4.48);
-      assert.ok(Math.abs(lis[2].top+lis[2].pad-lis[1].bottom+4.48-8.96)<.1);
+      assert.equal(lis.length,4);for(let i=0;i<lis.length;i++)assert.equal(lis[i].pad,7.2);
+      assert.ok(Math.abs(lis[2].top+lis[2].pad-lis[1].bottom+7.2-14.4)<.1);
     }
   }
 });
@@ -511,16 +504,13 @@ test('physical Tab knowledge rows match list spacing in live, reading and print;
     const selector=mode==='live'?'.tet-tab-knowledge-line':'.tet-tab-row';
     assert.equal(await page.locator(selector).count(),2);
     const boxes=await page.locator(selector).evaluateAll(ns=>ns.map(n=>{const c=getComputedStyle(n),r=n.getBoundingClientRect();return {top:r.top+parseFloat(c.paddingTop),bottom:r.bottom-parseFloat(c.paddingBottom),padding:[c.paddingTop,c.paddingBottom],line:c.lineHeight};}));
-    for(const box of boxes){assert.deepEqual(box.padding,['4.48px','4.48px']);assert.equal(box.line,'25.92px');}
-    assert.ok(Math.abs(boxes[1].top-boxes[0].bottom-8.96)<.1);
+    for(const box of boxes){assert.deepEqual(box.padding,['7.2px','7.2px']);assert.equal(box.line,'25.92px');}
+    assert.ok(Math.abs(boxes[1].top-boxes[0].bottom-14.4)<.1);
     const allBoxes=await page.locator(mode==='live'?'.tet-block-start':'.markdown-preview-view > p,.tet-tab-row,li').evaluateAll(ns=>ns.map(n=>{const c=getComputedStyle(n),r=n.getBoundingClientRect();return {top:r.top+parseFloat(c.paddingTop),bottom:r.bottom-parseFloat(c.paddingBottom)};}));
-    // In LP the Tab run is paint with a half gap outside it; this fixture's
-    // Reading has no section wrappers, whose matching padding the painted-gap
-    // test checks.
-    for(let i=1;i<allBoxes.length;i++)assert.ok(Math.abs(allBoxes[i].top-allBoxes[i-1].bottom-8.96-(mode==='live'&&(i===1||i===3)?9.44:0))<.1,mode+' Tab/prose/list boundary '+i);
+    for(let i=1;i<allBoxes.length;i++)assert.ok(Math.abs(allBoxes[i].top-allBoxes[i-1].bottom-14.4-(mode==='live'&&(i===1||i===3)?12.16:0))<.1,mode+' Tab/prose/list boundary '+i);
     if(mode==='reading') {
       const original=await page.locator('pre code').textContent();assert.equal(original,'Tab 第一行。\nTab 第二行。\n');
-      await page.emulateMedia({media:'print'});assert.equal(await page.locator('.tet-tab-row').first().evaluate(n=>getComputedStyle(n).paddingTop),'4.48px');await page.emulateMedia({media:'screen'});
+      await page.emulateMedia({media:'print'});assert.equal(await page.locator('.tet-tab-row').first().evaluate(n=>getComputedStyle(n).paddingTop),'7.2px');await page.emulateMedia({media:'screen'});
       await page.evaluate(async()=>{fixture.plugin.settings.tabKnowledgeLines=false;await fixture.plugin.saveSettings();});
       assert.equal(await page.locator('.tet-tab-row').count(),0);assert.equal(await page.locator('pre code').textContent(),original);
       await page.evaluate(async()=>{fixture.plugin.settings.tabKnowledgeLines=true;await fixture.plugin.saveSettings();});assert.equal(await page.locator('.tet-tab-row').count(),2);
@@ -535,7 +525,7 @@ test('Tab knowledge wrapping gets padding once per physical line; fenced and spa
     const selector=mode==='live'?'.tet-tab-knowledge-line':'.tet-tab-row';
     assert.equal(await page.locator(selector).count(),2);
     const h=await page.locator(selector).first().evaluate(n=>{const c=getComputedStyle(n);return {height:n.getBoundingClientRect().height,padding:parseFloat(c.paddingTop)+parseFloat(c.paddingBottom),line:parseFloat(c.lineHeight)};});
-    assert.equal(h.padding,8.96);assert.ok(h.height>h.line*3);
+    assert.equal(h.padding,14.4);assert.ok(h.height>h.line*3);
     if(mode==='reading'){assert.equal(await page.locator('pre:not(.tet-tab-knowledge)').count(),2);assert.equal(await page.locator('.tet-tab-row').count(),2);}
   }
   // Duplicate real code text is ambiguous: preserve native code everywhere.
@@ -556,7 +546,7 @@ test('Tab-indented nested list items get the same Live Preview spacing as space-
   const input='- 中继行情必须等：\n\t- 1.高位空消化\n\t- 2.归零轴\n\t- 3.两个原因';
   const tabs=await pads(input);
   assert.deepEqual(tabs.map(r=>r[0]),[true,true,true,true]);
-  assert.ok(tabs.every(r=>r[1]==='4.48px'&&r[2]==='4.48px'));
+  assert.ok(tabs.every(r=>r[1]==='7.2px'&&r[2]==='7.2px'));
   assert.deepEqual(tabs,await pads(input.replace(/\t/g,'    ')));
   await setup(input);
   assert.equal(await page.evaluate(()=>fixture.text()),input);
@@ -567,7 +557,7 @@ test('an unpaired ** does not remove Live Preview spacing from the lists after i
   await setup(input);
   const rows=await page.locator('.cm-line').evaluateAll(ns=>ns.filter(n=>n.textContent.trim() && !/^[-—]+$/.test(n.textContent.trim())).map(n=>[n.className.includes('tet-list-line'),getComputedStyle(n).paddingTop]));
   assert.equal(rows.length,5);
-  assert.ok(rows.every(r=>r[0]&&r[1]==='4.48px'),JSON.stringify(rows));
+  assert.ok(rows.every(r=>r[0]&&r[1]==='7.2px'),JSON.stringify(rows));
   assert.equal(await page.evaluate(()=>fixture.text()),input);
 });
 
@@ -577,9 +567,10 @@ test('quote adjacent to heading and list does not swallow Live Preview layout',a
   assert.equal(await page.locator('.tet-h2').count(),2);
   assert.equal(await page.locator('.tet-list-line').count(),2);
   assert.equal(await page.locator('.tet-list-continuation').count(),1);
-  assert.equal(await page.locator('.tet-list-line').nth(1).evaluate(n=>getComputedStyle(n).paddingBottom),'0px');
+  assert.equal(await page.locator('.tet-list-line').nth(1).evaluate(n=>getComputedStyle(n).paddingBottom),'7.2px');
   assert.equal(await page.locator('.tet-list-continuation').evaluate(n=>getComputedStyle(n).lineHeight),'25.92px');
-  assert.equal(await page.locator('.tet-list-continuation').evaluate(n=>getComputedStyle(n).paddingBottom),'4.48px');
+  assert.equal(await page.locator('.tet-list-continuation').evaluate(n=>getComputedStyle(n).paddingTop),'7.2px');
+  assert.equal(await page.locator('.tet-list-continuation').evaluate(n=>getComputedStyle(n).paddingBottom),'7.2px');
   assert.equal(await page.evaluate(()=>fixture.text()),input);
   assert.equal(await page.evaluate(()=>fixture.backups.length),0);
 });
@@ -1884,4 +1875,647 @@ test('clicking .cm-html-embed colored text places caret inside visible text and 
   });
   assert.equal(clamped.from,clamped.oTo);
   assert.equal(clamped.to,clamped.cFrom);
+});
+
+test('0.2.1 A1 & A2: ordered list command, floating bar button, narrow viewport wrap and top flip',async()=>{
+  await page.bringToFront();
+  await setup('第一项\n  子项一\n  子项二\n第二项');
+  const cmd=await page.evaluate(()=>fixture.plugin.commands.get('toggle-ordered-list'));
+  assert.ok(cmd,'toggle-ordered-list command must exist');
+  assert.deepEqual(cmd.hotkeys,[{modifiers:['Mod','Shift'],key:'7'}]);
+  await page.evaluate(()=>{fixture.cm.dispatch({selection:{anchor:0,head:fixture.text().length}});fixture.command('toggle-ordered-list');});
+  assert.equal(await page.evaluate(()=>fixture.text()),'1. 第一项\n  1. 子项一\n  2. 子项二\n2. 第二项');
+  await page.evaluate(()=>fixture.command('toggle-ordered-list'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一项\n  子项一\n  子项二\n第二项');
+
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm;
+    cm.dispatch({selection:{anchor:0,head:cm.state.doc.length}});
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await page.waitForSelector('.tet-float-bar:not([hidden]) .tet-fb-btn[data-kind="ordered"]');
+  await page.click('.tet-float-bar .tet-fb-btn[data-kind="ordered"]');
+  assert.equal(await page.evaluate(()=>fixture.text()),'1. 第一项\n  1. 子项一\n  2. 子项二\n2. 第二项');
+  await page.evaluate(()=>fixture.undo());
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一项\n  子项一\n  子项二\n第二项');
+
+  // 窄视口 360px 不溢出，顶部选区自动向下翻转
+  await page.setViewportSize({width:360,height:640});
+  await setup('顶部第一行文字用于测试窄屏与翻转');
+  await page.evaluate(()=>{document.body.style.padding='4px';document.querySelector('.cm-editor').style.width='340px';});
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    const cm=fixture.cm;
+    cm.dispatch({selection:{anchor:0,head:8}});
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await page.waitForSelector('.tet-float-bar:not([hidden])');
+  const barBox=await page.locator('.tet-float-bar').boundingBox();
+  const selBottom=await page.evaluate(()=>fixture.cm.coordsAtPos(0).bottom);
+  assert.ok(barBox.x>=0 && barBox.x+barBox.width<=360,`float bar must fit 360px viewport: ${JSON.stringify(barBox)}`);
+  assert.ok(barBox.y>=selBottom,`top-edge selection must flip float bar below: barY=${barBox.y}, selBottom=${selBottom}`);
+  await page.evaluate(()=>{document.body.style.padding='';});
+  await page.setViewportSize({width:1200,height:900});
+});
+
+test('0.2.1 B1 & B2: drag handle works on colored prose, hides on bottom/blank immediately, clamps in narrow pane & tall scrolled block',async()=>{
+  await page.bringToFront();
+  const colored='<span data-mengren-style="1" style="color: #d64545;">整行红字段落</span>\n\n<span style="color: #367bd6;">跨行红字\n第二行</span>\n\n普通尾段';
+  await setup(colored);
+  await hoverLine(1);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),true);
+  assert.equal(await page.locator('.tet-drag-handle').getAttribute('data-kind'),'paragraph');
+  await hoverLine(3);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),true);
+  assert.equal(await page.locator('.tet-drag-handle').getAttribute('data-kind'),'paragraph');
+  await dragBlock(3,1);
+  assert.equal(await page.evaluate(()=>fixture.text()),'<span style="color: #367bd6;">跨行红字\n第二行</span>\n\n<span data-mengren-style="1" style="color: #d64545;">整行红字段落</span>\n\n普通尾段');
+  await setup(colored);
+
+  // 文档下方空白区 0ms 立即隐藏，不残留尾块把手
+  await hoverLine(6);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),true);
+  const bottomY=await lineY(6,'bottom');
+  await page.evaluate(()=>{fixture.cm.dom.style.height='420px';fixture.cm.scrollDOM.style.height='420px';});
+  const xMid=await page.evaluate(()=>fixture.cm.contentDOM.getBoundingClientRect().left+80);
+  await page.mouse.move(xMid,bottomY+80);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),false,'handle must hide immediately below doc bottom');
+
+  // 窄栏（padding 0）水平钳制不裁切并标记 data-clamped="1"
+  await setup('窄栏第一段\n\n窄栏第二段');
+  await page.evaluate(()=>{
+    const ed=document.querySelector('.cm-editor');
+    ed.style.overflow='hidden'; ed.style.width='320px';
+    fixture.cm.contentDOM.style.paddingLeft='8px';
+    fixture.cm.requestMeasure();
+  });
+  await page.waitForTimeout(40);
+  await hoverLine(1);
+  const clampedHandle=await page.locator('.tet-drag-handle').boundingBox();
+  const scrollerRect=await page.evaluate(()=>fixture.cm.scrollDOM.getBoundingClientRect().toJSON());
+  assert.equal(await page.locator('.tet-drag-handle').getAttribute('data-clamped'),'1');
+  assert.ok(clampedHandle.x>=scrollerRect.left && clampedHandle.x+clampedHandle.width<=scrollerRect.right,`clamped handle inside scroller: ${JSON.stringify(clampedHandle)} vs ${JSON.stringify(scrollerRect)}`);
+
+  // 安全走廊容错：从正文左缘斜移向把手 160ms 内不闪灭；正文内部空行 0ms 立即隐藏
+  await setup('第一段文字\n\n\n第二段文字');
+  await page.evaluate(()=>{fixture.cm.contentDOM.style.paddingLeft='72px';fixture.cm.requestMeasure();});
+  await page.waitForTimeout(40);
+  await hoverLine(1);
+  const h1=await page.locator('.tet-drag-handle').boundingBox();
+  await page.mouse.move(h1.x+h1.width+14,h1.y+h1.height/2);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),true,'safe corridor keeps handle visible within grace period');
+  await page.mouse.move(h1.x+h1.width/2,h1.y+h1.height/2);
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),true,'hovering handle cancels hide timer');
+  const blankY=(await lineY(3))+6;
+  const proseMidX=await page.evaluate(()=>fixture.cm.contentDOM.getBoundingClientRect().left+140);
+  await page.mouse.move(proseMidX,blankY);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),false,'prose blank line hides handle synchronously');
+
+  // 超长代码块首行滚出视口上方后，把手垂直钳制在视口顶部安全区，且单击触发块菜单命中可见元素
+  const tallCode=['```js',...Array.from({length:45},(_,i)=>`const line_${i} = ${i};`),'```','','结尾'].join('\n');
+  await setup(tallCode);
+  await page.evaluate(()=>{
+    const ed=fixture.cm.dom, sc=fixture.cm.scrollDOM;
+    ed.style.height='260px'; sc.style.height='260px'; sc.style.overflowY='auto';
+    sc.scrollTop=320;
+    window.__menuHits=[];
+    document.addEventListener('contextmenu',e=>{window.__menuHits.push(e.target.closest('.cm-line')?.textContent||'');e.preventDefault();});
+  });
+  await page.waitForTimeout(60);
+  const scBox=await page.evaluate(()=>fixture.cm.scrollDOM.getBoundingClientRect().toJSON());
+  await page.mouse.move(scBox.left+120,scBox.top+100);
+  await page.waitForTimeout(40);
+  assert.equal(await page.locator('.tet-drag-handle').isVisible(),true);
+  assert.equal(await page.locator('.tet-drag-handle').getAttribute('data-kind'),'code');
+  const tallHandle=await page.locator('.tet-drag-handle').boundingBox();
+  assert.ok(tallHandle.y>=scBox.top && tallHandle.y+tallHandle.height<=scBox.bottom,`clamped tall handle inside viewport: ${JSON.stringify(tallHandle)} vs ${JSON.stringify(scBox)}`);
+  await page.mouse.click(tallHandle.x+tallHandle.width/2,tallHandle.y+tallHandle.height/2);
+  await page.waitForTimeout(40);
+  assert.ok((await page.evaluate(()=>window.__menuHits.at(-1))).includes('const line_'));
+
+  // 存在 .cm-gutters 行号栏时，把手避让到行号栏左侧且不遮挡行号
+  await setup('带行号栏的第一段\n\n第二段');
+  await page.evaluate(()=>{
+    const sc=fixture.cm.scrollDOM;
+    sc.style.display='flex'; sc.style.paddingLeft='60px';
+    const g=document.createElement('div'); g.className='cm-gutters'; g.style.width='32px'; g.style.flexShrink='0';
+    sc.prepend(g);
+    fixture.cm.requestMeasure();
+  });
+  await page.waitForTimeout(40);
+  await hoverLine(1);
+  const gHandle=await page.locator('.tet-drag-handle').boundingBox();
+  const gRect=await page.evaluate(()=>document.querySelector('.cm-gutters').getBoundingClientRect().toJSON());
+  assert.ok(gHandle.x+gHandle.width<=gRect.left-4,`handle must sit left of gutter: handle=${JSON.stringify(gHandle)} vs gutter=${JSON.stringify(gRect)}`);
+});
+
+test('0.2.1 C: smartParagraphEnter inserts blank line on Enter, Shift+Enter soft break, Backspace unwraps & guards spans/structures',async()=>{
+  await page.bringToFront();
+  await setup('第一段内容');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:5}}));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一段内容\n\n');
+  await page.keyboard.press('Backspace');
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一段内容');
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('第二段内容');
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一段内容\n\n第二段内容');
+  await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:7}}));
+  await page.keyboard.press('Backspace');
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一段内容第二段内容');
+  await page.evaluate(()=>fixture.undo());
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一段内容\n\n第二段内容');
+
+  // Shift+Enter 块内单换行
+  await setup('第一行');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:3}}));
+  await page.keyboard.press('Shift+Enter');
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一行\n');
+
+  // 彩色文字闭合标签内侧按 Enter 自动外吸附到 </span> 后；彩色文字中间按 Enter 不插双换行
+  const spSrc='<span data-mengren-style="1" style="color: #d64545;">重点</span>';
+  await setup(spSrc);
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:fixture.text().indexOf('</span>')}}));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>fixture.text()),spSrc+'\n\n');
+
+  await setup(spSrc);
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:fixture.text().indexOf('重')+1}}));
+  await page.keyboard.press('Enter');
+  assert.equal((await page.evaluate(()=>fixture.text())).includes('\n\n'),false,'must not insert double newline inside styled span');
+
+  // 输入法组合输入中（composing）不触发智能双换行
+  await setup('输入法测试');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{
+    fixture.cm.dispatch({selection:{anchor:5}});
+    fixture.cm.contentDOM.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'a'}));
+  });
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>fixture.text()),'输入法测试\n');
+  await page.evaluate(()=>fixture.cm.contentDOM.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'a'})));
+
+  // 设置页包含「正文按 Enter 自动空行分段」开关与新快捷键说明
+  await setup('正文');
+  const settingInfo=await page.evaluate(()=>{
+    fixture.plugin.tab.display();
+    const txt=fixture.plugin.tab.containerEl.textContent;
+    fixture.plugin.tab.containerEl.empty();
+    return txt;
+  });
+  assert.ok(settingInfo.includes('正文按 Enter 自动空行分段'));
+  assert.ok(settingInfo.includes('Ctrl/Cmd+Shift+7'));
+
+  // 非普通正文（列表/引用/代码/硬换行/源码模式）保持单换行
+  for(const text of ['- list','> quote','\tcode','```js','line  ']){
+    await setup(text);
+    await page.locator('.cm-content').focus();
+    await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:fixture.text().length}}));
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(()=>fixture.text()),text+'\n',text);
+  }
+  await setup('源码模式正文');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>{fixture.info.getState=()=>({source:true});fixture.cm.dispatch({selection:{anchor:6}});});
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>fixture.text()),'源码模式正文\n');
+
+  // 防误粘连：第一段\n\n|\n第二段 按 Backspace 只删 1 个 \n
+  await setup('第一段\n\n\n第二段');
+  await page.locator('.cm-content').focus();
+  await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:5}}));
+  await page.keyboard.press('Backspace');
+  assert.equal(await page.evaluate(()=>fixture.text()),'第一段\n\n第二段');
+});
+
+test('0.2.2 A: singleEnterBlockGap gives 14.4px block spacing in LP, Reading & Print while protecting hard breaks, wrapping & speech',async()=>{
+  await page.bringToFront();
+  const sample='单回车第一行\n单回车第二行\n硬换行空格  \n硬换行续行\n硬换行斜杠\\\n斜杠续行\n\n> 引用第一行\n> 引用第二行\n\n- 列表第一行\n  列表续行\n\n| 甲 | 乙 |\n| --- | --- |\n| 一 | 二 |';
+
+  await setup(sample,'live');
+  assert.equal(await page.evaluate(()=>document.body.classList.contains('tet-single-enter-gap')),true);
+  const lpGap=await page.evaluate(()=>{
+    const ls=[...document.querySelectorAll('.cm-line')];
+    const p=el=>({top:parseFloat(getComputedStyle(el).paddingTop),bot:parseFloat(getComputedStyle(el).paddingBottom),cls:el.className});
+    return {l1:p(ls[0]),l2:p(ls[1]),hard1:p(ls[2]),hard1Next:p(ls[3]),hard2:p(ls[4]),hard2Next:p(ls[5])};
+  });
+  assert.equal(lpGap.l1.bot,7.2);
+  assert.equal(lpGap.l2.top,7.2);
+  assert.equal(lpGap.hard1.bot,0);
+  assert.equal(lpGap.hard1Next.top,0);
+  assert.equal(lpGap.hard2.bot,0);
+  assert.equal(lpGap.hard2Next.top,0);
+
+  await page.evaluate(async()=>{fixture.plugin.settings.singleEnterBlockGap=false;await fixture.plugin.saveSettings();});
+  assert.equal(await page.evaluate(()=>document.body.classList.contains('tet-single-enter-gap')),false);
+  const lpOff=await page.evaluate(()=>{
+    const ls=[...document.querySelectorAll('.cm-line')];
+    return {l1Bot:parseFloat(getComputedStyle(ls[0]).paddingBottom),l2Top:parseFloat(getComputedStyle(ls[1]).paddingTop)};
+  });
+  assert.deepEqual(lpOff,{l1Bot:0,l2Top:0});
+  await page.evaluate(async()=>{fixture.plugin.settings.singleEnterBlockGap=true;await fixture.plugin.saveSettings();});
+
+  await setup(sample,'reading');
+  const rdCheck=await page.evaluate(()=>{
+    const topP=document.querySelector('.markdown-preview-view > p');
+    const gaps=[...topP.querySelectorAll('.tet-br-gap')];
+    const softBrs=[...topP.querySelectorAll('br.tet-soft-br')];
+    const plainBrs=[...topP.querySelectorAll('br:not(.tet-soft-br)')];
+    const quoteGaps=document.querySelectorAll('blockquote .tet-br-gap').length;
+    const listGaps=document.querySelectorAll('li .tet-br-gap').length;
+    const forbiddenGaps=document.querySelectorAll('table .tet-br-gap, pre .tet-br-gap, code .tet-br-gap, .callout .tet-br-gap').length;
+    return {
+      gapCount:gaps.length,
+      gapHeights:gaps.map(g=>+g.getBoundingClientRect().height.toFixed(2)),
+      softBrCount:softBrs.length,
+      softBrHidden:softBrs.every(b=>getComputedStyle(b).display==='none'),
+      plainBrCount:plainBrs.length,
+      quoteGaps,
+      listGaps,
+      forbiddenGaps,
+    };
+  });
+  assert.equal(rdCheck.gapCount,3,JSON.stringify(rdCheck));
+  for(const h of rdCheck.gapHeights) assert.ok(Math.abs(h-14.4)<0.1,JSON.stringify(rdCheck));
+  assert.equal(rdCheck.softBrHidden,true);
+  assert.equal(rdCheck.plainBrCount,2,'two hard breaks must stay native <br>');
+  assert.equal(rdCheck.quoteGaps,1);
+  assert.equal(rdCheck.listGaps,1);
+  assert.equal(rdCheck.forbiddenGaps,0);
+
+  await page.emulateMedia({media:'print'});
+  const printHeight=await page.locator('.tet-br-gap').first().evaluate(g=>+g.getBoundingClientRect().height.toFixed(2));
+  assert.ok(Math.abs(printHeight-14.4)<0.1,String(printHeight));
+  await page.emulateMedia({media:'screen'});
+
+  await page.evaluate(async()=>{for(let i=0;i<3;i++) await fixture.plugin.saveSettings();});
+  assert.equal(await page.locator('.tet-br-gap').count(),5);
+  const tabText=await page.evaluate(()=>{fixture.plugin.tab.display();const t=fixture.plugin.tab.containerEl.textContent;fixture.plugin.tab.containerEl.empty();return t;});
+  assert.ok(tabText.includes('单回车正文行按独立块间距显示'));
+
+  // Speech reading mode findRendered skips .tet-br-gap cleanly
+  await fakeSpeech();
+  await page.locator('.view-action[data-icon=headphones]').click();await page.waitForTimeout(120);
+  const spokenRange=await page.evaluate(()=>[...CSS.highlights.get('tet-speaking')][0]?.toString()||'');
+  assert.ok(spokenRange.includes('单回车第一行'),spokenRange);
+  await page.evaluate(()=>fixture.plugin.speech.stop());
+
+  await page.evaluate(()=>fixture.plugin.onunload());
+  assert.equal(await page.locator('.tet-br-gap').count(),0);
+  assert.equal(await page.locator('br.tet-soft-br').count(),0);
+  assert.equal(await page.evaluate(()=>document.body.classList.contains('tet-single-enter-gap')),false);
+  assert.equal(await page.evaluate(()=>fixture.text()),sample);
+});
+
+test('0.2.2 B: all 17 wolai-style edit commands register, execute atomically & support single-step undo',async()=>{
+  await page.bringToFront();
+  await setup('交易复盘核心正文');
+  const reg=await page.evaluate(()=>{
+    const ids=['toggle-paragraph','toggle-heading-1','toggle-heading-2','toggle-heading-3','toggle-heading-4','toggle-heading-5','toggle-heading-6','toggle-bullet-list','toggle-ordered-list','toggle-task-list','toggle-quote','insert-callout','toggle-code-block','insert-hr','insert-table','toggle-inline-code','toggle-strikethrough'];
+    return ids.map(id=>{const c=fixture.plugin.commands.get(id);return c?{id,hk:c.hotkeys}:null;});
+  });
+  assert.equal(reg.every(Boolean),true,JSON.stringify(reg));
+
+  await page.evaluate(()=>{fixture.cm.dispatch({selection:{anchor:0}});fixture.command('toggle-heading-2');});
+  assert.equal(await page.evaluate(()=>fixture.text()),'## 交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('toggle-task-list'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'- [ ] 交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('toggle-bullet-list'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'- 交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('toggle-paragraph'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('toggle-quote'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'> 交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('toggle-quote'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('insert-callout'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'> [!note]\n> 交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('insert-callout'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'交易复盘核心正文');
+  await page.evaluate(()=>fixture.command('toggle-code-block'));
+  assert.equal(await page.evaluate(()=>fixture.text()),'```\n交易复盘核心正文\n```');
+  await page.evaluate(()=>fixture.undo());
+  assert.equal(await page.evaluate(()=>fixture.text()),'交易复盘核心正文');
+
+  // Inline commands coexist safely with colored <span> and undo cleanly
+  const colored='<span data-mengren-style="1" style="color: #d64545;">关键风控</span>';
+  await setup(colored);
+  await page.evaluate(()=>{
+    const s=fixture.text();
+    fixture.cm.dispatch({selection:{anchor:s.indexOf('关键'),head:s.indexOf('</span>')}});
+    fixture.command('toggle-inline-code');
+  });
+  assert.equal(await page.evaluate(()=>fixture.text()),'<span data-mengren-style="1" style="color: #d64545;">`关键风控`</span>');
+  await page.evaluate(()=>fixture.undo());
+  assert.equal(await page.evaluate(()=>fixture.text()),colored);
+  await page.evaluate(()=>{
+    const s=fixture.text();
+    fixture.cm.dispatch({selection:{anchor:0,head:s.length}});
+    fixture.command('toggle-strikethrough');
+  });
+  assert.equal(await page.evaluate(()=>fixture.text()),'<span data-mengren-style="1" style="color: #d64545;">~~关键风控~~</span>');
+  await page.evaluate(()=>fixture.undo());
+  assert.equal(await page.evaluate(()=>fixture.text()),colored);
+  await setup(`前文${colored}后文`);
+  await page.evaluate(()=>{
+    const s=fixture.text();
+    fixture.cm.dispatch({selection:{anchor:0,head:s.length}});
+    fixture.command('toggle-strikethrough');
+  });
+  assert.equal(await page.evaluate(()=>fixture.text()),`~~前文${colored}后文~~`);
+  await page.evaluate(()=>fixture.undo());
+  assert.equal(await page.evaluate(()=>fixture.text()),`前文${colored}后文`);
+
+  // insert-table selects 列1 and insert-hr avoids Setext H2
+  await setup('上文\n下文');
+  await page.evaluate(()=>{fixture.cm.dispatch({selection:{anchor:2}});fixture.command('insert-hr');});
+  assert.equal(await page.evaluate(()=>fixture.text()),'上文\n\n---\n\n下文');
+  await setup('');
+  await page.evaluate(()=>fixture.command('insert-table'));
+  const tblSel=await page.evaluate(()=>({text:fixture.text(),sel:fixture.cm.state.sliceDoc(fixture.cm.state.selection.main.from,fixture.cm.state.selection.main.to)}));
+  assert.equal(tblSel.sel,'列1');
+  assert.ok(tblSel.text.startsWith('| 列1 | 列2 | 列3 |'));
+});
+
+test('0.2.2 rev2 1: mixed block sample maintains exact 24.32px visible gaps across all blocks in LP, Reading & Print',async()=>{
+  await page.bringToFront();
+  const sample='---\n`code1`\n\n> `code2` 引用文字\n\n\n- `code3`\n\t- \n示例第一行\n示例第二行\n\t缩进文字\n\n段落末\n\n> 引用末``';
+  await setup(sample,'live');
+  const lpGaps=await page.evaluate(()=>{
+    const boxes=[];
+    for(const el of document.querySelector('.cm-content').children){
+      const r=el.getBoundingClientRect(), c=getComputedStyle(el);
+      if(r.height<0.5||el.classList.contains('tet-gap')) continue;
+      const hr=el.querySelector(':scope.hr > hr');
+      const kind=hr?'hr':el.matches('.HyperMD-quote')?'quote':el.matches('.tet-tab-knowledge-line')?'tab':'text';
+      let top=r.top, bottom=r.bottom;
+      if(hr){const tr=hr.getBoundingClientRect();top=tr.top;bottom=tr.bottom;}
+      else if(kind!=='text'){top+=parseFloat(c.borderTopWidth);bottom-=parseFloat(c.borderBottomWidth);}
+      else{
+        const half=(parseFloat(c.lineHeight)-parseFloat(c.fontSize))/2;
+        top+=parseFloat(c.borderTopWidth)+parseFloat(c.paddingTop)+half;
+        bottom-=parseFloat(c.borderBottomWidth)+parseFloat(c.paddingBottom)+half;
+      }
+      boxes.push({kind,top,bottom,text:el.textContent.replace(/\s+/g,' ').trim()});
+    }
+    return boxes.slice(1).map((b,i)=>({pair:`${boxes[i].kind}(${boxes[i].text})->${b.kind}(${b.text})`,gap:+(b.top-boxes[i].bottom).toFixed(2)}));
+  });
+  assert.equal(lpGaps.length,9,JSON.stringify(lpGaps));
+  const expected=[24.32,24.32,24.32+25.92,24.32,24.32,24.32,24.32,24.32,24.32];
+  lpGaps.forEach((g,i)=>assert.ok(Math.abs(g.gap-expected[i])<0.25,`pair #${i} ${g.pair}: got ${g.gap}, want ${expected[i]}`));
+
+  await setup(sample,'reading');
+  const checkReadingSample=()=>page.evaluate(()=>{
+    const li=document.querySelector('.markdown-preview-view > ul > li');
+    const gaps=[...(li?.querySelectorAll(':scope > .tet-br-gap')||[])].map(g=>+g.getBoundingClientRect().height.toFixed(2));
+    return {gaps,text:li?.textContent||''};
+  });
+  const rdSample=await checkReadingSample();
+  assert.ok(rdSample.text.includes('示例第一行')&&rdSample.text.includes('示例第二行'),JSON.stringify(rdSample));
+  assert.ok(rdSample.gaps.length>=1&&rdSample.gaps.every(h=>Math.abs(h-14.4)<0.15),JSON.stringify(rdSample));
+  await page.emulateMedia({media:'print'});
+  assert.deepEqual(await checkReadingSample(),rdSample);
+  await page.emulateMedia({media:'screen'});
+
+  const nestedSample='- `code3`\n\t- 子项\n示例第一行\n示例第二行';
+  await setup(nestedSample,'reading');
+  const checkNested=()=>page.evaluate(()=>{
+    const outerLi=document.querySelector('.markdown-preview-view > ul > li');
+    const subUl=outerLi?.querySelector(':scope > ul');
+    const innerLi=subUl?.querySelector(':scope > li');
+    const outerDirectGaps=[...(outerLi?.children||[])].filter(n=>n.classList.contains('tet-br-gap')).length;
+    const innerGaps=[...(innerLi?.querySelectorAll(':scope > .tet-br-gap')||[])].map(g=>+g.getBoundingClientRect().height.toFixed(2));
+    const subUlPadTop=subUl?parseFloat(getComputedStyle(subUl).paddingTop):0;
+    const innerLiPadTop=innerLi?parseFloat(getComputedStyle(innerLi).paddingTop):0;
+    return {outerDirectGaps,innerGaps,parentToSubUlGap:+(subUlPadTop+innerLiPadTop).toFixed(2)};
+  });
+  const rdNested=await checkNested();
+  assert.equal(rdNested.outerDirectGaps,0,JSON.stringify(rdNested));
+  assert.equal(rdNested.innerGaps.length,2,JSON.stringify(rdNested));
+  assert.ok(rdNested.innerGaps.every(h=>Math.abs(h-14.4)<0.15),JSON.stringify(rdNested));
+  assert.ok(Math.abs(rdNested.parentToSubUlGap-14.4)<0.15,JSON.stringify(rdNested));
+  await page.emulateMedia({media:'print'});
+  assert.deepEqual(await checkNested(),rdNested);
+  await page.emulateMedia({media:'screen'});
+});
+
+test('0.2.2 rev2 2: lazy prose under blockquote gets 24.32px gaps and hot-toggles cleanly',async()=>{
+  await page.bringToFront();
+  const sample='> 引用一\n> 引用二\n紧贴正文一\n紧贴正文二\n\n普通正文';
+  await setup(sample,'live');
+  const measure=()=>page.evaluate(()=>{
+    const ls=[...document.querySelectorAll('.cm-line')].filter(el=>!el.classList.contains('tet-gap'));
+    const edge=(el,asPaint)=>{
+      const r=el.getBoundingClientRect(), c=getComputedStyle(el);
+      if(asPaint) return {top:r.top+parseFloat(c.borderTopWidth),bottom:r.bottom-parseFloat(c.borderBottomWidth)};
+      const half=(parseFloat(c.lineHeight)-parseFloat(c.fontSize))/2;
+      return {top:r.top+parseFloat(c.borderTopWidth)+parseFloat(c.paddingTop)+half,bottom:r.bottom-parseFloat(c.borderBottomWidth)-parseFloat(c.paddingBottom)-half};
+    };
+    const [q1,q2,l1,l2,p]=ls;
+    return {
+      q1ToQ2:+(edge(q2,false).top-edge(q1,false).bottom).toFixed(2),
+      q2BarToL1:+(edge(l1,false).top-edge(q2,true).bottom).toFixed(2),
+      l1ToL2:+(edge(l2,false).top-edge(l1,false).bottom).toFixed(2),
+      l2ToP:+(edge(p,false).top-edge(l2,false).bottom).toFixed(2),
+      l1HasPaintAbove:l1.classList.contains('tet-paint-above'),
+    };
+  });
+  const on=await measure();
+  assert.equal(on.l1HasPaintAbove,true,JSON.stringify(on));
+  for(const k of ['q1ToQ2','q2BarToL1','l1ToL2','l2ToP']) assert.ok(Math.abs(on[k]-24.32)<0.25,`${k}=${on[k]}`);
+
+  await setup('> 引用  \n紧贴正文','live');
+  const hardBoundary=await page.evaluate(()=>{
+    const [q,l]=[...document.querySelectorAll('.cm-line')];
+    const qr=q.getBoundingClientRect(), qc=getComputedStyle(q);
+    const lr=l.getBoundingClientRect(), lc=getComputedStyle(l);
+    const half=(parseFloat(lc.lineHeight)-parseFloat(lc.fontSize))/2;
+    return {gap:+((lr.top+parseFloat(lc.paddingTop)+half)-(qr.bottom-parseFloat(qc.borderBottomWidth))).toFixed(2),paintAbove:l.classList.contains('tet-paint-above')};
+  });
+  assert.equal(hardBoundary.paintAbove,true);
+  assert.ok(Math.abs(hardBoundary.gap-24.32)<0.25,JSON.stringify(hardBoundary));
+
+  await setup(sample,'live');
+  await page.evaluate(async()=>{fixture.plugin.settings.singleEnterBlockGap=false;await fixture.plugin.saveSettings();});
+  const off=await page.evaluate(()=>{
+    const ls=[...document.querySelectorAll('.cm-line')];
+    return {
+      q1Bot:parseFloat(getComputedStyle(ls[0]).paddingBottom),
+      q2Top:parseFloat(getComputedStyle(ls[1]).paddingTop),
+      l1Top:parseFloat(getComputedStyle(ls[2]).paddingTop),
+      l1PaintAbove:ls[2].classList.contains('tet-paint-above'),
+    };
+  });
+  assert.deepEqual(off,{q1Bot:0,q2Top:0,l1Top:0,l1PaintAbove:false});
+  await page.evaluate(async()=>{fixture.plugin.settings.singleEnterBlockGap=true;await fixture.plugin.saveSettings();});
+});
+
+test('0.2.2 rev2 3: empty list item with trailing spaces does not trigger false hard break',async()=>{
+  await page.bringToFront();
+  await setup('- 项一\n\t-  \n紧贴正文','live');
+  const padGap=await page.evaluate(()=>{
+    const ls=[...document.querySelectorAll('.cm-line')];
+    return +(parseFloat(getComputedStyle(ls[1]).paddingBottom)+parseFloat(getComputedStyle(ls[2]).paddingTop)).toFixed(2);
+  });
+  assert.ok(Math.abs(padGap-14.4)<0.15,String(padGap));
+});
+
+test('0.2.2 rev2 4: Reading & Print decorate blockquote/li soft breaks while guarding all 5 forbidden zones',async()=>{
+  await page.bringToFront();
+  const md=[
+    '> 引用首行',
+    '> 引用硬换行  ',
+    '> 引用硬续行',
+    '>',
+    '> 引用二段首行',
+    '> 引用二段续行',
+    '',
+    '- 宽松一首行',
+    '  宽松一续行',
+    '',
+    '- 宽松二',
+    '',
+    '列表分隔正文',
+    '',
+    '- 紧凑首行',
+    '  紧凑硬换行  ',
+    '  紧凑硬续行',
+    '  连续手写<br><br>双换行',
+    '  **跨行',
+    '  加粗**',
+    '  `跨行',
+    '  行内代码`',
+    '  <span style="color:#d64545;">跨行<br>红字</span>',
+    '  - 嵌套子首行',
+    '    嵌套子续行',
+    '',
+    '| 甲 | 乙 |',
+    '| --- | --- |',
+    '| 表内<br>换行 | 格 |',
+    '',
+    '```js',
+    'const a = 1;',
+    'const b = 2;',
+    '```',
+  ].join('\n');
+  await setup(md,'reading');
+  await page.evaluate(()=>{
+    const callout=document.createElement('div');
+    callout.className='callout';
+    callout.innerHTML='<p>提示首行<br>提示续行</p>';
+    fixture.root.appendChild(callout);
+    const ctx={getSectionInfo:()=>({text:'> [!note]\n> 提示首行\n> 提示续行',lineStart:0,lineEnd:2})};
+    for(const fn of fixture.plugin.post) fn(callout,ctx);
+  });
+  const inspect=()=>page.evaluate(()=>{
+    const bqGaps=[...document.querySelectorAll('blockquote:not(.callout) p > .tet-br-gap')].map(g=>+g.getBoundingClientRect().height.toFixed(2));
+    const looseLiGaps=[...document.querySelectorAll('li > p > .tet-br-gap')].map(g=>+g.getBoundingClientRect().height.toFixed(2));
+    const compactLiGaps=[...document.querySelectorAll('li > .tet-br-gap')].map(g=>+g.getBoundingClientRect().height.toFixed(2));
+    const forbidden=document.querySelectorAll('td .tet-br-gap, th .tet-br-gap, pre .tet-br-gap, code .tet-br-gap, .callout .tet-br-gap, strong .tet-br-gap, span .tet-br-gap').length;
+    const ulAdjGaps=[...document.querySelectorAll('li > .tet-br-gap')].filter(g=>{
+      const prev=g.previousElementSibling, next=g.nextElementSibling;
+      return prev?.nodeName==='UL'||next?.nodeName==='UL'||prev?.nodeName==='OL'||next?.nodeName==='OL';
+    }).length;
+    const dblBrGaps=[...document.querySelectorAll('br')].filter(b=>b.nextSibling?.nodeName==='BR'&&b.classList.contains('tet-soft-br')).length;
+    return {bqGaps,looseLiGaps,compactLiGaps,forbidden,ulAdjGaps,dblBrGaps};
+  });
+  const res=await inspect();
+  assert.equal(res.bqGaps.length,2,JSON.stringify(res));
+  assert.equal(res.looseLiGaps.length,1,JSON.stringify(res));
+  assert.ok(res.compactLiGaps.length>=3,JSON.stringify(res));
+  for(const h of [...res.bqGaps,...res.looseLiGaps,...res.compactLiGaps]) assert.ok(Math.abs(h-14.4)<0.15,String(h));
+  assert.equal(res.forbidden,0,JSON.stringify(res));
+  assert.equal(res.ulAdjGaps,0,JSON.stringify(res));
+  assert.equal(res.dblBrGaps,0,JSON.stringify(res));
+
+  await page.emulateMedia({media:'print'});
+  assert.deepEqual(await inspect(),res);
+  await page.emulateMedia({media:'screen'});
+
+  await page.evaluate(async()=>{fixture.plugin.settings.singleEnterBlockGap=false;await fixture.plugin.saveSettings();});
+  assert.equal(await page.locator('.tet-br-gap').count(),0);
+  await page.evaluate(async()=>{fixture.plugin.settings.singleEnterBlockGap=true;await fixture.plugin.saveSettings();});
+  assert.ok(await page.locator('.tet-br-gap').count()>=6);
+  await page.evaluate(()=>fixture.plugin.onunload());
+  assert.equal(await page.locator('.tet-br-gap').count(),0);
+});
+
+test('0.2.2 rev2 5: Live Preview Enter/Backspace works on flush-left lazy prose and guards indented/special lines',async()=>{
+  await page.bringToFront();
+  for(const doc of ['- 列表\n紧贴正文','- `code3`\n\t- \n示例第一行','> 引用\n紧贴正文']){
+    await setup(doc,'live');
+    await page.locator('.cm-content').focus();
+    await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:fixture.text().length}}));
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(()=>fixture.text()),doc+'\n\n',doc);
+    await page.keyboard.press('Backspace');
+    assert.equal(await page.evaluate(()=>fixture.text()),doc,doc);
+  }
+  for(const doc of ['- 列表\n  缩进续行','- 列表\n\t缩进续行','- 列表\n![[图.png]]','> 引用\n2. 惰性有序','> 引用\n<span style="color:#d64545;">跨行']){
+    await setup(doc,'live');
+    await page.locator('.cm-content').focus();
+    await page.evaluate(()=>fixture.cm.dispatch({selection:{anchor:fixture.text().length}}));
+    await page.keyboard.press('Enter');
+    assert.equal((await page.evaluate(()=>fixture.text())).endsWith('\n\n'),false,doc);
+  }
+  for(const doc of ['- 列表\n\n正文','> 引用\n\n正文','- 列表\n  缩进续行\n\n正文','- 列表\n紧贴正文']){
+    await setup(doc,'live');
+    await page.locator('.cm-content').focus();
+    await page.evaluate(()=>{const l=fixture.cm.state.doc.line(fixture.cm.state.doc.lines);fixture.cm.dispatch({selection:{anchor:l.from}});});
+    await page.keyboard.press('Backspace');
+    assert.equal(await page.evaluate(()=>fixture.text()),doc.slice(0,doc.lastIndexOf('\n'))+doc.slice(doc.lastIndexOf('\n')+1),doc);
+  }
+});
+
+test('0.2.2 rev2 6: default 0.45em baseline, reset button, and loadValidated layoutVersion 2 compatibility',async()=>{
+  await page.bringToFront();
+  await setup('正文');
+  const defaults=await page.evaluate(()=>({
+    blockPadding:fixture.plugin.settings.blockPadding,
+    imagePadding:fixture.plugin.settings.imagePadding,
+    tablePadding:fixture.plugin.settings.tablePadding,
+  }));
+  assert.deepEqual(defaults,{blockPadding:0.45,imagePadding:0.45,tablePadding:0.45});
+
+  const afterReset=await page.evaluate(async()=>{
+    Object.assign(fixture.plugin.settings,{blockPadding:0.33,imagePadding:0.61,tablePadding:0.72});
+    await fixture.plugin.saveSettings();
+    fixture.plugin.tab.display();
+    const desc=fixture.plugin.tab.containerEl.textContent;
+    const btn=[...fixture.plugin.tab.containerEl.querySelectorAll('button')].find(b=>b.textContent==='恢复基准');
+    btn.click();
+    await new Promise(r=>setTimeout(r,30));
+    fixture.plugin.tab.containerEl.empty();
+    return {
+      descHas045:desc.includes('0.45em'),
+      blockPadding:fixture.plugin.settings.blockPadding,
+      imagePadding:fixture.plugin.settings.imagePadding,
+      tablePadding:fixture.plugin.settings.tablePadding,
+    };
+  });
+  assert.deepEqual(afterReset,{descHas045:true,blockPadding:0.45,imagePadding:0.45,tablePadding:0.45});
+
+  const preserved=await page.evaluate(async()=>{
+    const Cls=fixture.plugin.constructor;
+    const p2=new Cls(fixture.app,{id:'trader-editor-tools'});
+    p2.loadData=async()=>({layoutVersion:2,blockPadding:0.31,imagePadding:0.6,tablePadding:0.7});
+    await p2.onload();
+    const savedV2={blockPadding:p2.settings.blockPadding,imagePadding:p2.settings.imagePadding,tablePadding:p2.settings.tablePadding};
+    p2.onunload();
+    const p1=new Cls(fixture.app,{id:'trader-editor-tools'});
+    p1.loadData=async()=>({layoutVersion:1,blockPadding:0.28,imagePadding:0.28,tablePadding:0.28});
+    await p1.onload();
+    const migratedV1={blockPadding:p1.settings.blockPadding,imagePadding:p1.settings.imagePadding,tablePadding:p1.settings.tablePadding};
+    p1.onunload();
+    return {savedV2,migratedV1};
+  });
+  assert.deepEqual(preserved.savedV2,{blockPadding:0.31,imagePadding:0.6,tablePadding:0.7});
+  assert.deepEqual(preserved.migratedV1,{blockPadding:0.45,imagePadding:0.45,tablePadding:0.45});
 });

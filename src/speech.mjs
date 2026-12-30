@@ -70,7 +70,9 @@ function limit(piece) {
   const parts = [];
   while (piece.length > MAX_SENTENCE) {
     let cut = -1; for (let k = MAX_SENTENCE - 1; k >= MAX_SENTENCE / 3; k--) if (SOFT_BREAKS.test(piece[k][0]) || piece[k][0] === ' ') { cut = k + 1; break; }
-    parts.push(piece.slice(0, cut < 0 ? MAX_SENTENCE : cut)); piece = piece.slice(cut < 0 ? MAX_SENTENCE : cut); }
+    let n = cut < 0 ? MAX_SENTENCE : cut;
+    if (n > 1 && n < piece.length && /[\uD800-\uDBFF]/.test(piece[n - 1][0]) && /[\uDC00-\uDFFF]/.test(piece[n][0])) n--;
+    parts.push(piece.slice(0, n)); piece = piece.slice(n); }
   if (piece.length) parts.push(piece);
   return parts; }
 const segmentAt = (segs, offset) => { const idx = segs.findIndex(s => s.to > offset); return idx < 0 ? segs.length : idx; };
@@ -111,7 +113,7 @@ const lineStart = (text, line) => { let at = 0; for (let n = 0; n < line; n++) {
 const squeeze = s => s.replace(/\s+/g, '');
 function findRendered(root, text) {
   const doc = root.ownerDocument, chars = [], walker = doc.createTreeWalker(root, 4,
-    { acceptNode: n => n.parentElement?.closest('.tet-extra-gap,.copy-code-button,.collapse-indicator,.frontmatter-container') ? 2 : 1 });
+    { acceptNode: n => n.parentElement?.closest('.tet-extra-gap,.tet-br-gap,.copy-code-button,.collapse-indicator,.frontmatter-container') ? 2 : 1 });
   for (let node; (node = walker.nextNode());) for (let i = 0; i < node.nodeValue.length; i++) if (!/\s/.test(node.nodeValue[i])) chars.push([node, i, node.nodeValue[i]]);
   const hay = chars.map(c => c[2]).join(''), exact = squeeze(text); let index = hay.indexOf(exact), length = exact.length;
   if (index < 0) {

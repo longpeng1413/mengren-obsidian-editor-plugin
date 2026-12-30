@@ -1,10 +1,11 @@
 import { ViewPlugin } from '@codemirror/view'; import { MarkdownRenderer, Component, editorInfoField } from 'obsidian'; import { EditorState } from '@codemirror/state';
 import { foldedRanges, foldEffect } from '@codemirror/language'; import { docModelField, model, blockAt, dropTargets, moveBlock } from './doc-model.mjs';
-const HANDLE_GAP = 48, EDGE = 48, TOUCH_EDGE = 72, CARD_LINES = 40, LONG_PRESS = 300, SLOP = 10; function diff(a, b) {
+const HANDLE_GAP = 48, HANDLE_W = 18, HANDLE_H = 22, HIDE_GRACE_MS = 160, EDGE = 48, TOUCH_EDGE = 72, CARD_LINES = 40, LONG_PRESS = 300, SLOP = 10; function diff(a, b) {
   let start = 0; while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length, endB = b.length; while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
   return { from: start, to: endA, insert: b.slice(start, endB) }; } function blockDragExtension(plugin) { return ViewPlugin.fromClass(class { constructor(view) {
-      this.view = view; this.hover = null; this.drag = null; this.press = null; this.cache = null; this.guardUntil = 0; const doc = view.dom.ownerDocument;
+      this.view = view; this.hover = null; this.drag = null; this.press = null; this.cache = null; this.guardUntil = 0;
+      this.hideTimer = 0; this.hoverRect = null; this.baseLinePad = null; const doc = view.dom.ownerDocument;
       this.handle = view.dom.appendChild(doc.createElement('div')); this.handle.className = 'tet-drag-handle';
       this.handle.setAttribute('aria-label', '拖动移动这一块'); this.handle.appendChild(doc.createElement('span')).className = 'tet-drag-dots'; this.handle.hidden = true;
       const onBlock = e => { if (this.touching() || Date.now() <= this.guardUntil) { e.preventDefault(); e.stopImmediatePropagation(); } }; this.domEvs = [
@@ -16,33 +17,95 @@ const HANDLE_GAP = 48, EDGE = 48, TOUCH_EDGE = 72, CARD_LINES = 40, LONG_PRESS =
       ]; for (const [el, n, fn, opt] of this.domEvs) el.addEventListener(n, fn, opt); } update(u) {
       if (u.docChanged) { this.cache = null; this.clearPress(); if (!this.drag) this.hide(); return; }
       if ((u.geometryChanged || u.viewportChanged) && this.hover && !this.drag && !this.handle.hidden) { const block = this.hover;
-        this.view.requestMeasure({ read: () => this.place(block, true), write: s => { if (s && this.hover === block) Object.assign(this.handle.style, s); } }); } }
-    destroy() { this.cancel(); this.clearPress(); for (const [el, n, fn, opt] of this.domEvs) el.removeEventListener(n, fn, opt); this.handle.remove(); }
+        this.view.requestMeasure({ read: () => (this.hover === block ? this.place(block, true) : null), write: s => {
+          if (this.hover !== block) return;
+          if (!s) return this.hide();
+          this.handle.style.top = s.top; this.handle.style.left = s.left; this.handle.dataset.clamped = s.clamped ? '1' : ''; this.hoverRect = s;
+        } }); } }
+    destroy() { this.clearHideTimer(); this.hoverRect = null; this.cancel(); this.clearPress(); for (const [el, n, fn, opt] of this.domEvs) el.removeEventListener(n, fn, opt); this.handle.remove(); }
     enabled() { return plugin.settings.blockDrag && !this.view.state.facet(EditorState.readOnly); } model() {
       const doc = this.view.state.doc; if (this.cache?.doc === doc) return this.cache; const text = doc.toString(), dm = this.view.state.field(docModelField, false);
-      return (this.cache = { doc, text, m: model(text, dm?.doc === doc ? dm : null) }); } hide() { this.handle.hidden = true; this.hover = null; }
-    touching() { return !!this.drag && this.drag.touch !== undefined; } blockAtY(y, target = null) { const v = this.view, { text, m } = this.model();
-      if (target && v.contentDOM.contains(target)) { try { const p = v.posAtDOM(target); if (p >= 0) return blockAt(text, v.state.doc.lineAt(p).number - 1, m); } catch { /* */ } }
-      const row = v.lineBlockAtHeight(y - v.documentTop); return blockAt(text, v.state.doc.lineAt(row.from).number - 1, m); } column() {
+      return (this.cache = { doc, text, m: model(text, dm?.doc === doc ? dm : null) }); }
+    clearHideTimer() { if (this.hideTimer) { this.view.dom.ownerDocument.defaultView?.clearTimeout(this.hideTimer); this.hideTimer = 0; } }
+    scheduleHide() { if (!this.hideTimer) this.hideTimer = this.view.dom.ownerDocument.defaultView?.setTimeout(() => { this.hideTimer = 0; this.hide(); }, HIDE_GRACE_MS) || 0; }
+    inSafeCorridor(x, y) {
+      if (!this.hoverRect || this.handle.hidden) return false;
+      const hr = this.handle.getBoundingClientRect();
+      if (x >= hr.left - 10 && x <= hr.right + 10 && y >= hr.top - 10 && y <= hr.bottom + 10) return true;
+      return x >= hr.left - 4 && x <= this.hoverRect.colX + 24
+        && y >= Math.min(hr.top, this.hoverRect.blockTop) - 6 && y <= Math.max(hr.bottom, this.hoverRect.blockBottom) + 6;
+    }
+    hide() { this.clearHideTimer(); this.handle.hidden = true; this.handle.dataset.clamped = ''; this.hover = null; this.hoverRect = null; }
+    touching() { return !!this.drag && this.drag.touch !== undefined; } blockAtY(y, target = null) { const v = this.view, { text, m } = this.model(), doc = v.state.doc;
+      if (target && target !== v.contentDOM && v.contentDOM.contains(target)) {
+        const el = (target.nodeType === 1 ? target : target.parentElement)?.closest('.cm-line, .cm-embed-block, .cm-content > .internal-embed');
+        if (el && v.contentDOM.contains(el)) {
+          const er = el.getBoundingClientRect();
+          if (y >= er.top - 2 && y <= er.bottom + 2) {
+            try { const p = v.posAtDOM(el); if (p >= 0) return blockAt(text, doc.lineAt(p).number - 1, m); } catch { /* */ }
+          }
+        }
+      }
+      const row = v.lineBlockAtHeight(y - v.documentTop);
+      if (y < v.documentTop + row.top - 1 || y > v.documentTop + row.bottom + 1) return null;
+      return blockAt(text, doc.lineAt(row.from).number - 1, m); } column() {
       const c = this.view.contentDOM, win = c.ownerDocument.defaultView, pad = el => el ? parseFloat(win.getComputedStyle(el).paddingLeft) || 0 : 0;
-      return c.getBoundingClientRect().left + pad(c) + pad(c.querySelector(':scope > .cm-line')); } row(lineIndex) { const view = this.view, doc = view.state.doc;
+      const line = c.querySelector(':scope > .cm-line:not(.tet-tab-knowledge-line):not(.tet-tab-gap):not(.HyperMD-quote):not(.HyperMD-list-line):not(.HyperMD-codeblock):not(.HyperMD-header):not(.hr)');
+      if (line) this.baseLinePad = pad(line);
+      return c.getBoundingClientRect().left + pad(c) + (this.baseLinePad ?? 0); } row(lineIndex) { const view = this.view, doc = view.state.doc;
       if (lineIndex >= doc.lines) { const y = view.documentTop + view.lineBlockAt(doc.length).bottom; return { top: y, bottom: y, left: view.contentDOM.getBoundingClientRect().left }; }
       const line = doc.line(lineIndex + 1), block = view.lineBlockAt(line.from),
         at = view.coordsAtPos(line.from + line.text.match(/^[ \t]*/)[0].length, 1), top = view.documentTop + block.top;
       if (at && at.top >= top - 1 && at.bottom <= view.documentTop + block.bottom + 1) return { top: at.top, bottom: at.bottom, left: at.left, blockTop: top };
       return { top, bottom: Math.min(top + 24, view.documentTop + block.bottom), left: view.contentDOM.getBoundingClientRect().left + 6, blockTop: top }; } move(e) {
       if (this.drag) return this.touching() ? undefined : this.dragTo(e.clientX, e.clientY, e.pointerId);
-      if (e.pointerType !== 'mouse' || e.buttons || !this.enabled() || this.handle.contains(e.target)) return (!e.buttons && this.enabled()
-        && this.handle.contains(e.target)) ? undefined : this.hide(); const block = this.blockAtY(e.clientY); if (!block) return this.hide();
+      if (e.pointerType === 'touch' || e.buttons || !this.enabled()) return this.hide();
+      if (this.handle.contains(e.target)) { this.clearHideTimer(); return; }
+      const block = this.blockAtY(e.clientY, e.target);
+      if (!block) {
+        if (this.hover && !this.handle.hidden && this.inSafeCorridor(e.clientX, e.clientY)) this.scheduleHide();
+        else this.hide();
+        return;
+      }
+      this.clearHideTimer();
       if (this.hover && this.hover.from === block.from && this.hover.to === block.to && !this.handle.hidden) return;
-      this.place(block); this.handle.dataset.kind = block.kind; this.handle.hidden = false; this.hover = block; } place(block, read = false) {
-      const r = this.row(block.from), box = this.view.dom.getBoundingClientRect(), style = { top: `${(r.top + r.bottom) / 2 - 11 - box.top}px`,
-        left: `${this.column() - HANDLE_GAP - box.left}px` }; if (!read) Object.assign(this.handle.style, style); return style; } start(e) {
+      const p = this.place(block); if (!p) return this.hide();
+      this.hoverRect = p; this.handle.dataset.kind = block.kind; this.handle.hidden = false; this.hover = block; } place(block, read = false) {
+      const view = this.view, doc = view.state.doc, win = view.dom.ownerDocument.defaultView;
+      if (block.from < 0 || block.to >= doc.lines) return null;
+      const box = view.dom.getBoundingClientRect(), cs = win.getComputedStyle(view.dom);
+      const originLeft = box.left + (parseFloat(cs.borderLeftWidth) || 0), originTop = box.top + (parseFloat(cs.borderTopWidth) || 0);
+      const colX = this.column(), gutters = view.dom.querySelector('.cm-gutters'), g = gutters ? gutters.getBoundingClientRect() : null;
+      const idealX = g && g.width > 0 ? Math.min(colX - HANDLE_GAP, g.left - HANDLE_W - 6) : colX - HANDLE_GAP;
+      let clipLeft = 0, clipRight = win.visualViewport?.width ?? win.innerWidth ?? 1200;
+      for (let el = view.dom; el && el.nodeType === 1; el = el.parentElement) {
+        const ox = win.getComputedStyle(el).overflowX;
+        if (ox === 'hidden' || ox === 'clip' || ox === 'auto' || ox === 'scroll') {
+          const er = el.getBoundingClientRect();
+          clipLeft = Math.max(clipLeft, er.left); clipRight = Math.min(clipRight, er.right);
+        }
+      }
+      const minX = clipLeft + 2, maxX = Math.max(minX, clipRight - HANDLE_W - 2);
+      const x = Math.min(maxX, Math.max(minX, idealX)), clamped = x > idealX + 0.5;
+      const r = this.row(block.from), idealY = (r.top + r.bottom) / 2 - HANDLE_H / 2;
+      const blockTop = view.documentTop + view.lineBlockAt(doc.line(block.from + 1).from).top;
+      const blockBottom = view.documentTop + view.lineBlockAt(doc.line(block.to + 1).from).bottom, vis = this.visible();
+      if (Math.min(blockBottom, vis.bottom) <= Math.max(blockTop, vis.top)) return null;
+      let y;
+      if (idealY >= vis.top + 2 && idealY <= vis.bottom - HANDLE_H - 2) y = idealY;
+      else {
+        const minY = Math.max(vis.top + 4, blockTop), maxY = Math.max(minY, Math.min(vis.bottom - HANDLE_H - 4, blockBottom - HANDLE_H));
+        y = Math.min(maxY, Math.max(minY, idealY));
+      }
+      const res = { top: `${y - originTop}px`, left: `${x - originLeft}px`, clamped, blockTop, blockBottom, colX };
+      if (!read) { this.handle.style.top = res.top; this.handle.style.left = res.left; this.handle.dataset.clamped = clamped ? '1' : ''; }
+      return res; } start(e) {
       if (e.button !== 0 || !this.hover || !this.enabled()) return; e.preventDefault(); e.stopPropagation();
       if (!this.begin(this.hover, e.clientX, e.clientY, { pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, moved: false })) return;
       try { this.handle.setPointerCapture(e.pointerId); } catch { /* */ } this.handle.classList.add('is-dragging'); this.onUp = ev => { if (ev.pointerId !== this.drag?.pointer) return;
         if (ev.type === 'pointerup' && !this.drag.moved) { const b = this.drag.block; this.cancel(); return this.blockMenu(b); } this.finish(ev.type === 'pointerup'); };
       this.handle.addEventListener('pointerup', this.onUp); this.handle.addEventListener('pointercancel', this.onUp); } begin(block, x, y, extra) {
+      this.clearHideTimer(); this.hoverRect = null;
       const view = this.view, { text, m } = this.model(), folds = foldedRanges(view.state);
       const hidden = l => { if (l >= view.state.doc.lines) return false; const at = view.state.doc.line(l + 1).from; let ins = false; folds.between(at, at,
         (f, t) => { if (f < at && t >= at) ins = true; }); return ins; };
@@ -68,7 +131,10 @@ const HANDLE_GAP = 48, EDGE = 48, TOUCH_EDGE = 72, CARD_LINES = 40, LONG_PRESS =
       if (this.press && !this.drag) { this.clearPress(); return; } if (!this.touching() || !this.touchOf(e)) return; e.preventDefault();
       if (e.type === 'touchend' && !this.drag.moved) { const { x, y, target } = this.drag.start; this.cancel(); this.guardUntil = 0; return this.menu(target, x, y); }
       this.guardUntil = Date.now() + 600; this.finish(e.type === 'touchend', true); } blockMenu(block) {
-      const view = this.view, line = view.state.doc.line(block.from + 1), r = this.row(block.from), x = Math.round(r.left + 4), y = Math.round((r.top + r.bottom) / 2);
+      const view = this.view, doc = view.state.doc, line = doc.line(block.from + 1), r = this.row(block.from);
+      const blockBottom = view.documentTop + view.lineBlockAt(doc.line(block.to + 1).from).bottom, vis = this.visible();
+      const x = Math.round(Math.max(r.left, this.column()) + 4), minY = Math.max(vis.top + 8, r.top), maxY = Math.max(minY, Math.min(vis.bottom - 8, blockBottom - 4));
+      const y = Math.round(Math.min(maxY, Math.max(minY, (r.top + r.bottom) / 2)));
       let el = view.dom.ownerDocument.elementFromPoint(x, y); if (!el || !view.contentDOM.contains(el)) { try {
           const { node } = view.domAtPos(line.from + line.text.match(/^[ \t]*/)[0].length); el = node.nodeType === 1 ? node : node.parentElement; } catch { el = null; } }
       if (block.kind === 'image') el = el?.closest('.internal-embed, .cm-embed-block')?.querySelector('img') || el; this.menu(el, x, y); }

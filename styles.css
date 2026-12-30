@@ -1,4 +1,4 @@
-:root { --tet-line-height: 1.62; --tet-block-padding: .28em; --tet-h1: .95em; --tet-h2: .82em; --tet-h3: .70em; --tet-h4: .58em; --tet-list-indent: 1.8em; }
+:root { --tet-line-height: 1.62; --tet-block-padding: .45em; --tet-h1: .95em; --tet-h2: .82em; --tet-h3: .70em; --tet-h4: .58em; --tet-list-indent: 1.8em; }
 @property --tet-paint-gap { syntax: '<length>'; inherits: true; initial-value: 0px; } body.tet-enabled {
   & :is(.markdown-source-view, .markdown-preview-view) { --tet-paint-gap: calc(var(--tet-block-padding) + (var(--tet-line-height) - 1) * .5em); }
   & :is(.markdown-preview-view, .markdown-rendered, .markdown-source-view.mod-cm6.is-live-preview) {
@@ -50,6 +50,10 @@
     & .cm-line.tet-paint-below { padding-bottom: calc(var(--tet-block-padding) + var(--tet-paint-gap)) !important; }
     & .cm-line.tet-heading.tet-paint-above { padding-top: calc(var(--tet-cur-h) + var(--tet-paint-gap)) !important; }
     & .cm-line.tet-heading.tet-paint-below { padding-bottom: calc(var(--tet-cur-h) + var(--tet-paint-gap)) !important; } } }
+body.tet-enabled.tet-single-enter-gap :is(.markdown-preview-view, .markdown-rendered) {
+  & br.tet-soft-br { display: none; }
+  & .tet-br-gap { display: block; height: calc(2 * var(--tet-block-padding)); min-height: 0; margin: 0 !important; padding: 0 !important; border: 0; pointer-events: none; }
+}
 .tet-resize-overlay { position: fixed; z-index: 1000; pointer-events: none; border: 2px solid var(--interactive-accent, #367bd6); box-sizing: border-box; }
 .tet-resize-overlay:focus { outline: none; } .tet-resize-overlay.tet-dragging { background: rgba(54, 123, 214, .09); } .tet-resize-label {
   position: absolute; left: 0; top: -30px; white-space: nowrap; color: var(--text-normal, #222); background: var(--background-primary, #fff);
@@ -65,11 +69,11 @@
 .cm-strong .cm-html-embed, .tet-s-b { font-weight: var(--bold-weight, 600); } .cm-em .cm-html-embed, .tet-s-i { font-style: italic; }
 .cm-strikethrough .cm-html-embed, .tet-s-d { text-decoration-line: line-through !important; }
 .tet-s-du, .cm-strikethrough .cm-html-embed [style*="underline"] { text-decoration-line: underline line-through !important; } .tet-float-bar {
-  position: fixed; z-index: 1000; display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px;
+  position: fixed; left: 8px; z-index: 1000; display: flex; align-items: center; gap: 4px; padding: 4px 8px; max-width: calc(100vw - 16px); flex-wrap: wrap; border-radius: 16px;
   background: var(--background-primary, #fff); border: 1px solid var(--background-modifier-border, #ccc); box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
 .tet-fb-dot { width: 15px; height: 15px; min-width: 15px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .18); cursor: pointer; }
 .tet-fb-dot.tet-fb-bg { border-radius: 4px; } .tet-fb-sep { width: 1px; height: 14px; background: var(--background-modifier-border, #ccc); margin: 0 2px; }
-.tet-fb-btn { height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text-normal, #222); cursor: pointer; font-size: 12px; box-shadow: none; }
+.tet-fb-btn { height: 22px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text-normal, #222); cursor: pointer; font-size: 12px; box-shadow: none; white-space: nowrap; flex-shrink: 0; }
 .tet-fb-btn:hover { background: var(--background-modifier-hover, rgba(127, 127, 127, .15)); } .tet-format-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .tet-format-preview textarea { width: 100%; height: 300px; resize: vertical; font-family: var(--font-monospace, monospace); font-size: 12px; white-space: pre; }
 @media (max-width: 600px) { .tet-format-preview { grid-template-columns: 1fr; } }
@@ -91,8 +95,9 @@
 .tet-speech-bar[data-follow="true"] .tet-speech-locate { display: none; }
 .tet-speech-progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--interactive-accent); pointer-events: none; }
 .is-mobile .tet-speech-btn { width: 40px; height: 40px; } .is-mobile .tet-speech-btn.tet-speech-main { width: 44px; height: 44px; } .is-mobile .tet-speech-btn.tet-speech-rate { width: auto; }
-.tet-drag-handle { position: absolute; z-index: 5; width: 18px; height: 22px; display: flex; align-items: center;
+.tet-drag-handle { position: absolute; z-index: 20; width: 18px; height: 22px; box-sizing: border-box; display: flex; align-items: center;
   justify-content: center; border-radius: 4px; color: var(--text-faint, #999); cursor: grab; touch-action: none; }
+.tet-drag-handle[data-clamped="1"] { background-color: var(--background-primary, #fff); border: 1px solid var(--background-modifier-border, rgba(127, 127, 127, .25)); box-shadow: 0 1px 4px rgba(0, 0, 0, .14); }
 :is(.tet-drag-handle, .tet-drop-indicator, .tet-image-edit-pop, .tet-float-bar)[hidden] { display: none; } .tet-drag-dots {
   width: 8px; height: 14px; background-size: 4px 4.67px; background-position: 0 0; background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px); }
 .tet-drag-handle:hover, .tet-drag-handle.is-dragging { color: var(--text-muted, #666); background-color: var(--background-modifier-hover, rgba(127, 127, 127, 0.15)); }
@@ -100,7 +105,7 @@
   position: absolute; z-index: 4; border-radius: 4px; pointer-events: none;
   background-color: var(--text-selection, rgba(123, 108, 217, 0.25)); animation: tet-drop-flash 0.9s ease-out forwards; }
 @keyframes tet-drop-flash { from { opacity: 1; } to { opacity: 0; } }
-.tet-drop-indicator { position: absolute; z-index: 6; height: 2px; border-radius: 1px; background-color: var(--interactive-accent, #7b6cd9); pointer-events: none; }
+.tet-drop-indicator { position: absolute; z-index: 21; height: 2px; border-radius: 1px; background-color: var(--interactive-accent, #7b6cd9); pointer-events: none; }
 body.tet-block-dragging, body.tet-block-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important; }
 body.tet-block-dragging img { -webkit-user-drag: none; } .tet-drag-ghost { position: fixed; top: 0; z-index: var(--layer-dragged-item, 1000); max-height: 40vh; overflow: hidden;
   border: 1px solid var(--background-modifier-border, rgba(127, 127, 127, 0.3)); border-radius: 8px;
