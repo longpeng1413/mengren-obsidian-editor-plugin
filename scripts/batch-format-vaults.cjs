@@ -29,12 +29,18 @@ function loadVaultFormatOptions(vaultRoot) {
   const dataPath = path.join(vaultRoot, '.obsidian', 'plugins', PLUGIN_ID, 'data.json');
   const opts = { ...DEFAULT_OPTS };
   if (!fs.existsSync(dataPath)) return opts;
+  let saved;
   try {
-    const saved = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
-    for (const k of Object.keys(DEFAULT_OPTS)) {
-      if (typeof saved?.[k] === 'boolean') opts[k] = saved[k];
-    }
-  } catch { /* */ }
+    saved = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+  } catch (err) {
+    throw new Error(`Failed to read vault plugin settings (${dataPath}): ${err.message}`);
+  }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+    throw new Error(`Invalid vault plugin settings (${dataPath}): expected JSON object`);
+  }
+  for (const k of Object.keys(DEFAULT_OPTS)) {
+    if (typeof saved[k] === 'boolean') opts[k] = saved[k];
+  }
   return opts;
 }
 
@@ -50,7 +56,7 @@ function collectVaultMarkdownFiles(vaultRoot) {
       const full = path.join(dir, entry.name);
       const relPath = path.relative(realRoot, full).replace(/\\/g, '/');
       let lst;
-      try { lst = fs.lstatSync(full); } catch { continue; }
+      try { lst = fs.lstatSync(full); } catch (err) { skipped.push({ relPath, reason: `lstat-failed: ${err.message}` }); continue; }
       if (lst.isSymbolicLink()) { skipped.push({ relPath, reason: 'symlink' }); continue; }
       let real;
       try { real = fs.realpathSync(full); } catch { skipped.push({ relPath, reason: 'unresolvable' }); continue; }

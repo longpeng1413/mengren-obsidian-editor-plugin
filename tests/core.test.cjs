@@ -1006,6 +1006,11 @@ test('0.2.2: batch-format-vaults filters safely, dry-runs with zero writes, back
     const rb=rollbackBackup(applied.backupDir);
     assert.equal(rb.restored,1);
     assert.equal(fs.readFileSync(goodPath,'utf8'),goodSrc);
+
+    const cfgDir=path.join(tmp,'.obsidian','plugins','trader-editor-tools');
+    fs.mkdirSync(cfgDir,{recursive:true});
+    fs.writeFileSync(path.join(cfgDir,'data.json'),'{invalid-json');
+    assert.throws(()=>batchFormatVault(tmp,{apply:false,formatNote}),/Failed to read vault plugin settings/);
   } finally {
     fs.rmSync(tmp,{recursive:true,force:true});
   }

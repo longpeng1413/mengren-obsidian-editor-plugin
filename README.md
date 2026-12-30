@@ -381,7 +381,7 @@ Markdown 原生格式负责语义，插件只添加视觉层。以粗体同时�
 
 ## 完整工程与开发
 
-完整源代码在 GitHub 仓库中：`src/`、`tests/`、`scripts/`、锁文件、示例与已编译文件。Obsidian / CodeMirror API 由宿主提供；Markdown 行内解析器 Marked 已编入 `main.js`，无需另外安装。[第三方许可证](THIRD-PARTY-NOTICES.md) 也写在 `main.js` 文件头，其余开发依赖仅用于构建与隔离测试。
+完整源代码在 GitHub 仓库中：`src/`、`tests/`、`scripts/`、锁文件、示例与已编译文件。Obsidian / CodeMirror API 由宿主提供，运行时零外部第三方依赖（[第三方许可证](THIRD-PARTY-NOTICES.md) 见仓库根目录），其余开发依赖仅用于构建与隔离测试。
 
 ```sh
 pnpm install --frozen-lockfile
