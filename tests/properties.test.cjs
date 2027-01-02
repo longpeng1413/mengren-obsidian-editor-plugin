@@ -554,3 +554,67 @@ test('I15: batchFormatVault conserves non-empty bytes, BOM/EOL, idempotence and 
     }
   }), { numRuns: 30 });
 });
+
+test('I16: rollbackBackup never overwrites post-format user edits or recreates deleted notes across mixed vaults', () => {
+  const { batchFormatVault, rollbackBackup } = require('../scripts/batch-format-vaults.cjs');
+  const noteArb = fc.tuple(
+    fc.constantFrom('', '\uFEFF'),
+    fc.array(fc.constantFrom('普通正文', '第二行正文', '## 标题', '- 列表甲', '- 列表乙', '> 引用'), { minLength: 2, maxLength: 8 }),
+    fc.constantFrom('\n', '\r\n'),
+  ).map(([bom, ls, eol]) => bom + ls.join(eol));
+  const actionArb = fc.constantFrom('keep', 'annotate', 'delete', 'pre-restore');
+
+  fc.assert(fc.property(
+    fc.array(fc.tuple(noteArb, actionArb), { minLength: 1, maxLength: 5 }),
+    items => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tet-i16-'));
+      try {
+        const originals = new Map();
+        items.forEach(([content], idx) => {
+          const p = path.join(tmp, `note-${idx}.md`);
+          fs.writeFileSync(p, content, 'utf8');
+          originals.set(p, fs.readFileSync(p));
+        });
+
+        const applied = batchFormatVault(tmp, { apply: true, formatNote });
+        if (!applied.backupDir) return;
+
+        const expectedAfterRollback = new Map();
+        const changedSet = new Set(applied.entries.map(e => path.join(tmp, ...e.relPath.split('/'))));
+
+        items.forEach(([, action], idx) => {
+          const p = path.join(tmp, `note-${idx}.md`);
+          if (!changedSet.has(p)) {
+            expectedAfterRollback.set(p, originals.get(p));
+            return;
+          }
+          if (action === 'keep') {
+            expectedAfterRollback.set(p, originals.get(p));
+          } else if (action === 'pre-restore') {
+            fs.writeFileSync(p, originals.get(p));
+            expectedAfterRollback.set(p, originals.get(p));
+          } else if (action === 'annotate') {
+            const edited = Buffer.concat([fs.readFileSync(p), Buffer.from('\n> 用户后续中文批注\n', 'utf8')]);
+            fs.writeFileSync(p, edited);
+            expectedAfterRollback.set(p, edited);
+          } else if (action === 'delete') {
+            fs.unlinkSync(p);
+            expectedAfterRollback.set(p, null);
+          }
+        });
+
+        rollbackBackup(applied.backupDir);
+
+        for (const [p, expectedBuf] of expectedAfterRollback) {
+          if (expectedBuf === null) {
+            assert.equal(fs.existsSync(p), false);
+          } else {
+            assert.deepEqual(fs.readFileSync(p), expectedBuf);
+          }
+        }
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    },
+  ), { numRuns: 35 });
+});

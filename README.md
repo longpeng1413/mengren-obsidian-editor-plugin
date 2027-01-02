@@ -103,6 +103,28 @@ pnpm test
 
 Browser tests default to Windows Edge; set `TET_BROWSER` to another Chromium executable if needed. The fixtures use real CodeMirror 6 with a mocked Obsidian API. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/RELEASING.md](docs/RELEASING.md).
 
+### Safe batch formatting and rollback CLI (`scripts/batch-format-vaults.cjs`)
+
+For maintainers batch-formatting an offline vault from the command line:
+
+```sh
+# 1. Read-only dry-run (default, zero disk writes)
+node scripts/batch-format-vaults.cjs --vault "PATH/TO/VAULT"
+
+# 2. Apply formatting with Write-Ahead Backup & atomic replacement
+node scripts/batch-format-vaults.cjs --vault "PATH/TO/VAULT" --apply --confirm
+
+# 3. Safe four-state SHA-256 rollback (add --json for machine-readable output)
+node scripts/batch-format-vaults.cjs --rollback "PATH/TO/VAULT/.obsidian/plugins/trader-editor-tools/backups/batch-format-YYYYMMDD-HHmmss"
+```
+
+- **Four-state safe rollback & conflict handling**: Before touching any note, `--rollback` verifies `_manifest.json` (`schema: 1` compatible, no re-formatting required), checks backup file integrity against `sha256Before`, walks every path segment with `lstat` to block symlinks/junctions/path traversal, and hashes the current note's raw bytes:
+  - `current === sha256After`: atomically restores the original backup (`restored`).
+  - `current === sha256Before`: already restored; skips without rewriting (`alreadyRestored`, idempotent).
+  - Neither matches: treated as a post-format user edit; **keeps the current note untouched**, never auto-merges or force-overwrites, and reports `[CONFLICT]` with the preserved backup path for manual comparison.
+  - Deleted or moved notes: reports `[MISSING]` without recreating files or folders.
+- **Exit codes & concurrency limits**: Exits `0` only when every entry succeeds or is already restored, `2` when conflicts or missing files were safely skipped, and `1` on validation, lock, or I/O failures. Because OS-level `rename` / `MoveFileEx` cannot perform content-CAS across uncooperative external writers, **close Obsidian windows editing the target vault and pause file sync tools (Syncthing, iCloud, Git auto-sync, etc.) before running `--apply` or `--rollback`**. Whenever concurrent edits, active sync temp files, read-only flags, hardlinks, or file locks are detected, in-place replacement is refused and both the current file and backup are preserved.
+
 ## Reporting issues
 
 Please report bugs with anonymized minimal Markdown, your Obsidian and plugin versions, and the editor mode. Do not upload your vault, backups, account details or private attachments.
@@ -115,9 +137,11 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 
 > **Mengren Editor（猛人编辑器）**，原名「猛人obsidian编辑插件」。0.1.8 起为符合 Obsidian 社区目录规则（名称不能含 “Obsidian”），显示名改为 Mengren Editor；内部 ID `trader-editor-tools` 不变，已有设置、快捷键和备份不受影响。
 
-版本 **0.2.2**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
+版本 **0.2.3**，MIT 开源。完整可安装插件，不需要安装 Node.js，不需要编译。优先支持 Windows / Obsidian 1.13–1.14 / Live Preview；手机可安装，但尚未真机验收。
 
 [下载发布版](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/releases/latest) · [更新记录](CHANGELOG.md) · [开发指南](CONTRIBUTING.md) · [架构](docs/ARCHITECTURE.md) · [测试记录](TESTING.md) · [问题反馈](https://github.com/longpeng1413/mengren-obsidian-editor-plugin/issues)
+
+0.2.3 **批量格式化与四态 SHA-256 安全回滚数据保护升级**：重构离线批量格式化与回滚工具 `scripts/batch-format-vaults.cjs`——回滚前逐字节核验当前文件 SHA-256（仅等于 `sha256After` 才恢复原文、等于 `sha256Before` 幂等零写盘跳过、格式化后用户新增批注或修改正文一律保留现文件并报告 `[CONFLICT]`、已删除或移动笔记报告 `[MISSING]` 绝不幽灵重建）；引入预写式（WAL）持久化备份与清单、同目录隐藏临时文件 `fsync` + `r+` 读写句柄重验原子替换、库级排他锁与逐级软链/目录联接拦截，彻底消除并发盲写覆盖风险，兼容既有 `schema: 1` 备份清单，并新增 11 组安全验收测试与形式化属性测试 `I16` 纳入 `npm test`。
 
 0.2.2 **全块 0.45em 留白基准、单回车独立块间距、全套 17 项仿 wolai 快捷键与安全批量格式化**：全块默认每侧留白升级至 `0.45em`（双侧 `14.4px`），新增默认开启的 **单回车正文行按独立块间距显示**，彻底根治列表/缩进续行与引用块内/下方的单回车粘连与顶格懒续正文回车分段失效（Live Preview、阅读模式与 PDF 统一呈现标准块间距，不改写源码，自动保护折行、硬换行与 5 类禁区）；内置全套 17 项零冲突仿 wolai 快捷键（正文 `Ctrl/Cmd+Alt+0`、标题 `1–6`、无序/有序/待办 `Ctrl/Cmd+Shift+8/7/9`、引用 `Ctrl/Cmd+Shift+.`、提示框 `Ctrl/Cmd+Alt+Q`、代码块 `Ctrl/Cmd+Alt+C`、分割线 `Ctrl/Cmd+Alt+-`、3×3 表格 `Ctrl/Cmd+Alt+T`、行内代码 `Ctrl/Cmd+Alt+\``、删除线 `Ctrl/Cmd+Shift+X`），完整保护彩色 `<span>` 与单步撤销。
 
@@ -236,6 +260,29 @@ Please report bugs with anonymized minimal Markdown, your Obsidian and plugin ve
 - 恢复备份：先保存当前文件，再将对应备份的正文复制回原笔记；不要把整个备份文件夹当插件运行文件覆盖。
 
 **旧笔记不必逐处按回车：运行一次格式化命令，检查预览并确认即可。** 没有空行的物理软换行仍属于原来的同一 Markdown 段落；插件不偷偷改写，也不只在 Live Preview 假造段落，让阅读/PDF 仍显示不同结构。
+
+### 离线批量格式化与安全回滚脚本（`scripts/batch-format-vaults.cjs`）
+
+如需在命令行对整个笔记库做离线批量空行整理与安全回滚：
+
+```sh
+# 1. 默认只读试算（零写盘，查看预计变更篇数与空行数）
+node scripts/batch-format-vaults.cjs --vault "笔记库路径"
+
+# 2. 确认执行批量格式化（预写式持久化备份 + 双重字节守恒核验 + 原子替换）
+node scripts/batch-format-vaults.cjs --vault "笔记库路径" --apply --confirm
+
+# 3. 四态 SHA-256 安全回滚（可加 --json 获取结构化报告）
+node scripts/batch-format-vaults.cjs --rollback "笔记库路径/.obsidian/plugins/trader-editor-tools/backups/batch-format-YYYYMMDD-HHmmss"
+```
+
+- **四态安全回滚与冲突保护**：回滚直接兼容已有的 `schema: 1` 备份清单（无需重新格式化），前置核验备份文件哈希与逐级路径边界（拒绝路径越界、符号链接与 Windows 目录联接），并对当前笔记原始字节计算 SHA-256：
+  - **等于 `sha256After`**：笔记自批量格式化后未被改动，原子恢复为原始备份（`restored`）。
+  - **等于 `sha256Before`**：笔记已处于原始状态，安全幂等跳过、不重复写盘（`alreadyRestored`）。
+  - **两者都不等（冲突保护）**：说明你在格式化后又修改了这篇笔记（例如添加了中文批注、修改或删减了正文）；脚本**完整保留当前笔记一字不动**，绝不覆盖、绝不自动合并，并在报告中逐项列出 `[CONFLICT]` 及原始备份所在路径，方便你用对比工具手工核对。
+  - **文件或目录已删除 / 移走**：报告 `[MISSING]`，绝不在原路径幽灵重建文件或生成重复笔记。
+  - **校验信息缺失或备份损坏**：报告 `[FAILED]` 并拒绝自动写入，旧备份仅保留供人工恢复。
+- **退出状态码与并发使用限制**：仅当全部条目正常处理且无冲突/缺失/失败时退出码为 `0`；存在冲突或缺失跳过时退出码为 `2`；存在清单无效、校验失败、锁冲突或 I/O 错误时退出码为 `1`。虽然脚本内置了库级排他锁（`.batch-format.lock`）、预写式（WAL）备份清单、同目录活跃同步临时文件（如 `.syncthing.*.tmp`）检测以及替换前读写句柄重验，且严禁在写后哈希变化时盲目回写旧内容，但操作系统底层重命名无法对不持锁的外部程序实现跨进程内容级原子比较交换（CAS）——**执行 `--apply --confirm` 或 `--rollback` 前，请先关闭正在编辑该库的 Obsidian 窗口并暂停同步软件（如 Syncthing、iCloud、坚果云、Git 自动同步等）**；一旦检测到并发改动、只读属性、硬链接或句柄占用，脚本会拒绝原地替换并完整保留现有笔记与备份。
 
 ### 正文智能分段、列表切换与空白输入行
 

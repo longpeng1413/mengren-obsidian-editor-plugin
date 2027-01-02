@@ -13,7 +13,8 @@
 | `src/block-drag.mjs` | CM6 ViewPlugin：左列统一把手、基于 `view.state.doc` 引用缓存与可视区二分落点筛选的桌面/触屏块拖拽 |
 | `src/speech.mjs` | 切句纯函数（跳过单点及区间时间戳）、系统/百度双源听书播放条、编辑器与阅读模式高亮、进度记忆 |
 | `styles.css` | CSS Nesting 合并版 Live Preview / 语义阅读块 / PDF / 浮动条 / 编辑弹窗样式 |
-| `tests/` | 核心单测、文字样式单测、`fast-check` 属性测试（I1–I11）、真实 Chromium/CM6 回归与 40,800 行性能基准 |
+| `scripts/batch-format-vaults.cjs` | 离线知识库批量格式化与四态 SHA-256 安全回滚 CLI（WAL 预写式备份清单、逐级 `lstat` 反软链越界、句柄级并发重检与原子替换） |
+| `tests/` | 核心单测、文字样式单测、`fast-check` 属性测试（I1–I16）、批量安全验收测试、真实 Chromium/CM6 回归与 40,800 行性能基准 |
 
 ## Formatting
 
@@ -22,6 +23,8 @@
 3. Show original/result. No write before confirmation.
 4. Recheck file/text, save optional original backup, recheck again.
 5. Apply one editor transaction; current session can undo once.
+
+离线批量格式化（`scripts/batch-format-vaults.cjs`）采用更严格的磁盘级 WAL 与四态回滚状态机：先获取库级 `.batch-format.lock` 排他锁，对每个待改文件先校验磁盘哈希未自扫描后变化（T1），再通过同目录唯一临时文件 `wx` + `fsync` + `rename` 持久化原始备份文件并先行更新 `_manifest.json`（`schema: 1, incomplete: true`），最后在同目录临时文件刷盘后通过 `r+` 读写句柄重验目标哈希/inode/只读位/硬链数与活跃同步临时文件（T2）并执行原子替换；写后核验（T3）若发现外部瞬间并发改写，严禁回写旧备份覆盖新内容。`--rollback` 按「元数据与路径校验 → 备份源 SHA-256 前置校验 → 目标存在与非软链逐级校验 → `== sha256Before` 幂等跳过 / `== sha256After` 原子恢复 / 其余保留现文件报冲突」顺序逐项裁决，兼容已有 `schema: 1` 清单并区分 `restored` / `alreadyRestored` / `conflicts` / `missing` / `failed` 五类结果与退出码（`0` / `2` / `1`）。由于 OS 层 `rename` 不支持对不持锁外部写者按内容 CAS 替换，批量操作前仍应关闭目标库编辑器与同步工具。
 
 分类器不是完整 CommonMark parser。它保留 YAML、围栏代码、引用/Callout、嵌套列表、HTML、表格和不确定的多行内联语法。0.1.1 专门修复状态边界：引用不能把“直到下一个空行的所有内容”都保护起来；外部标题、列表等可立即中断引用，而真正惰性续行仍属于原块。
 

@@ -5,7 +5,7 @@
 //     "vaults": [ { "name": "Vault name", "path": "PATH/TO/VAULT" } ] }
 // Only manifest.json, main.js and styles.css are written; data.json and
 // backups/ are never touched.
-const {execFileSync} = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -16,20 +16,48 @@ const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 const files = ['manifest.json', 'main.js', 'styles.css'];
 
-execFileSync(process.execPath, [path.join(root, 'scripts/build.cjs')], {stdio: 'inherit'});
+execFileSync(process.execPath, [path.join(root, 'scripts/build.cjs')], { stdio: 'inherit' });
 
-// Runs an async snippet inside Obsidian through its CLI. The CLI only returns
-// synchronous values, so the result is parked on window and polled. Only the
-// "=> value" line is the answer; app log lines may come first, and a call can
-// occasionally return nothing, which means "ask again", not failure.
+function resolveObsidianCli(exePath) {
+  if (!exePath) return null;
+  if (process.platform === 'win32' && /\.exe$/i.test(exePath)) {
+    const comPath = exePath.replace(/\.exe$/i, '.com');
+    if (fs.existsSync(comPath)) return comPath;
+  }
+  return fs.existsSync(exePath) ? exePath : null;
+}
+
+function isObsidianProcessRunning() {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq Obsidian.exe', '/NH'], {
+        encoding: 'utf8',
+        timeout: 5000,
+        windowsHide: true,
+      });
+      return /Obsidian\.exe/i.test(out);
+    }
+    execFileSync('pgrep', ['-x', 'Obsidian'], { stdio: 'ignore', timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const cliBin = resolveObsidianCli(config.obsidian);
+
 function obsidian(vault, body) {
   const run = code => {
-    const out = execFileSync(config.obsidian, ['vault=' + vault, 'eval', 'code=' + code], {encoding: 'utf8', timeout: 60000});
+    const out = execFileSync(cliBin, ['vault=' + vault, 'eval', 'code=' + code], {
+      encoding: 'utf8',
+      timeout: 30000,
+      windowsHide: true,
+    });
     const line = out.split(/\r?\n/).reverse().find(l => l.startsWith('=> '));
     return line ? line.slice(3).trim() : '';
   };
   run(`window.__tetDeploy='pending';Promise.resolve(${body}).then(v=>window.__tetDeploy=v,e=>window.__tetDeploy='ERROR '+(e&&e.message||e));0`);
-  const deadline = Date.now() + 60000;
+  const deadline = Date.now() + 30000;
   for (;;) {
     const out = run('window.__tetDeploy');
     if ((out && out !== 'pending') || Date.now() > deadline) {
@@ -49,19 +77,22 @@ const reload = `(async()=>{
   return JSON.stringify({version:p?.manifest.version,loaded:!!p?._loaded,editors:p?.cmViews?.size??0,styles});
 })()`;
 
-// Only talk to vaults Obsidian reports as open: a CLI call on a closed vault
-// would open a new window.
 const registry = path.join(process.env.APPDATA || '', 'obsidian', 'obsidian.json');
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
-const isOpen = vaultPath => fs.existsSync(registry) &&
+const isMarkedOpenInRegistry = vaultPath => fs.existsSync(registry) &&
   Object.values(JSON.parse(fs.readFileSync(registry, 'utf8')).vaults || {}).some(v => v.open && same(v.path, vaultPath));
 
+const runningNow = isObsidianProcessRunning();
 let failed = false;
 for (const vault of config.vaults) {
   const dir = path.join(vault.path, '.obsidian', 'plugins', manifest.id);
-  fs.mkdirSync(dir, {recursive: true});
+  fs.mkdirSync(dir, { recursive: true });
   for (const file of files) fs.copyFileSync(path.join(root, file), path.join(dir, file));
-  if (!config.obsidian || !isOpen(vault.path)) { console.log(`${vault.name}: copied ${manifest.version}; not open in Obsidian, loads on next start`); continue; }
+  if (!cliBin || !runningNow || !isMarkedOpenInRegistry(vault.path)) {
+    const why = !runningNow ? 'Obsidian is not running' : 'not open in Obsidian';
+    console.log(`${vault.name}: copied ${manifest.version}; ${why}, loads on next start`);
+    continue;
+  }
   let status;
   try { status = obsidian(vault.name, reload.replace('__VAULT__', JSON.stringify(vault.name))); }
   catch (error) { status = 'ERROR ' + error.message; }

@@ -38,7 +38,7 @@ $env:TET_BROWSER = node -e "console.log(require('playwright').chromium.executabl
 pnpm test
 ```
 
-测试截图在 `.test-artifacts/`，不提交个人截图。浏览器夹具真实使用 CM6；Obsidian API 和绘图 SVG 为模拟，不等于原生端到端验收。
+测试截图在 `.test-artifacts/`，不提交个人截图。浏览器夹具真实使用 CM6，但 Obsidian API 和绘图 SVG 为模拟，**绝不等于原生端到端真机验收**。本机交付与发版前必须启动真实的 `Obsidian.exe` 打开真实知识库，在库内新建专用临时测试文件完成实机功能核验，并在测试结束后立即删除临时测试文件（严禁修改用户原有的真实笔记或仅靠浏览器 HTML 页面冒充真机验收）。
 
 ## Local deployment
 

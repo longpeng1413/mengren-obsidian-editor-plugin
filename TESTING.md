@@ -1,3 +1,10 @@
+# 0.2.3 验收记录：批量格式化与四态安全回滚数据保护（2027-01-02）
+
+- **根因根治与全链路防护**：重构 `scripts/batch-format-vaults.cjs`，彻底消除 `rollbackBackup` 无条件覆盖用户后续修改、重建已删文件，以及 `batchFormatVault` 扫描至写盘 TOCTOU 竞态、写后校验失败盲目回写旧 `f.buf`、延迟至 `finally` 才写 `_manifest.json` 与软链/目录联接越界等全部数据丢失风险。
+- **核心机制**：引入四态 SHA-256 回滚判定（`== sha256Before` 幂等零写盘跳过、`== sha256After` 原子恢复、其余保留现文件报冲突、已删/已移报缺失不重建）、WAL 预写式备份与 `_manifest.json`（`incomplete: true` 崩溃可追溯且 100% 兼容既有 `schema: 1` 清单）、同目录隐藏临时文件 `wx` + `fsync` + T2 `r+` 句柄重验 + 原子 `rename`、库级 `.batch-format.lock` 排他锁、活跃同步临时文件探测、只读位与硬链接保护，以及五类分类报告与退出码（`0` / `2` / `1`）。
+- **新增默认回归测试矩阵（纳入 `npm test`，全量 225 / 225 通过）**：新增 `tests/batch-format-safety.test.cjs`（11 组真实临时库逐字节比对测试，完整覆盖正常回滚、中文批注冲突保留、正文修改/清空保留、重复回滚幂等、文件及父目录删除/移动不重建、清单损坏/重复条目/缺哈希/坏备份拦截与旧版 `schema: 1` 兼容、T1/T2/T3 并发修改与活跃同步临时文件保护、中途崩溃 WAL 恢复与重跑、多文件五态混合回滚、路径穿越/Windows Junction/BOM/CRLF/LF/Emoji 边界、只读/硬链/库级锁与 CLI 退出码）及 `tests/properties.test.cjs` 属性测试 `I16`（35 轮随机多文件混合编辑/删除/恢复不丢数据验证），连同既有核心单测、文字样式与真实 Chromium/CM6 浏览器回归共 **225 / 225 全部通过**，`npm run build`、`npm run bench` 与 `node scripts/validate-release.cjs 0.2.3` 全部通过。
+- **真实 Windows `Obsidian.exe` 桌面客户端实机验收（5 / 5 全部通过）**：通过本机真实 `Obsidian.exe` 打开本地真实知识库，在库内新建专用临时测试目录与笔记完成端到端真机实测（涵盖 Live Preview / Reading View 单回车 `14.4px` 块间距与 Enter 分段、17 项仿 wolai 命令与悬浮样式条、彩色文字左列六点拖拽把手、原生图片嵌入拖拽缩放与 `✏ 编辑` 弹窗、以及**真实 Obsidian 窗口在线编辑手打中文批注后执行 `rollbackBackup` 逐字节保留批注防覆盖**），测试完成后自动彻底删除新建的临时测试目录并核验真实知识库 100% 零残留。
+
 # 0.2.2 验收记录（2026-12-30）
 
 - **全块 `0.45em` 舒展留白与单回车独立块间距**：全块默认单侧留白升至 `0.45em`（双侧 `14.4px`，16px 字号下相邻可见间隙统一 `24.32px`，段内折行保持 `1.62` 行高紧凑）；新增默认开启的 `singleEnterBlockGap` 开关，统一 Live Preview、阅读模式与 PDF 导出下正文、列表/缩进续行及引用内外的单回车块间距，保护行尾硬换行（防空列表项误判）与表格/代码块/Callout/连续 `<br>`/跨行内联 5 类禁区；听书高亮同步跳过 `.tet-br-gap`。
